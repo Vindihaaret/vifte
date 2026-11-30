@@ -609,7 +609,8 @@ class MainWindow(Adw.ApplicationWindow):
         st = self.model.state
         state = safety_state(st)
         _avg, fans, _pumps = fan_summary(st.get("control_state") or {})
-        self.status_title.set_label({"emergency": _("Nødmodus"), "sensor_lost": _("Sensor borte"),
+        self.status_title.set_label({"emergency": _("Nødmodus"), "hardware": _("Maskinvarefeil"),
+                                     "sensor_lost": _("Sensor borte"),
                                      "paused": _("Styring på pause"), "ok": _("Alt i orden"),
                                      "no_emergency": _("Nødmodus av")}[state])
         self.status_text.set_label(_("Tjenesten styrer {} vifter").format(fans))
@@ -985,10 +986,12 @@ class MainWindow(Adw.ApplicationWindow):
 
         # beskyttelse
         state = safety_state(st)
-        self.safety_title.set_label({"emergency": _("Nødmodus"), "sensor_lost": _("Sensor borte"),
+        self.safety_title.set_label({"emergency": _("Nødmodus"), "hardware": _("Maskinvarefeil"),
+                                     "sensor_lost": _("Sensor borte"),
                                      "paused": _("Styring på pause"), "ok": _("Alt i orden"),
                                      "no_emergency": _("Nødmodus av")}[state])
         self.safety_sub.set_label({"emergency": _("Alle styrte vifter går på 100 %"),
+                                   "hardware": _("En vifte lar seg ikke styre – se Kontroller"),
                                    "sensor_lost": _("Viftene går på sikker hastighet"),
                                    "paused": _("BIOS styrer viftene"),
                                    "no_emergency": _("Kan slås på i innstillingene")}.get(
@@ -1068,6 +1071,25 @@ class MainWindow(Adw.ApplicationWindow):
             return True
         self.update_values()
         return True
+
+    def hardware_problem(self, ident, st):
+        """Tekst om en maskinvarefeil for én kontroll, eller None."""
+        name = self.model.display_name(ident, ident)
+        hw_error = st.get("hw_error") or {}
+        kind = hw_error.get("kind")
+        if kind == "write":
+            return _("{} lar seg ikke styre").format(name)
+        if kind == "release":
+            return _("{} kunne ikke gis tilbake til BIOS").format(name)
+        if kind == "full":
+            return _("{} står på 100 % – BIOS tok ikke styringen tilbake").format(name)
+        if st.get("error"):
+            return _("{} kan ikke reguleres og er gitt tilbake til BIOS").format(name)
+        return None
+
+    def hardware_problems(self):
+        states = self.model.state.get("control_state") or {}
+        return [p for ident, st in states.items() if (p := self.hardware_problem(ident, st))]
 
     def show_offline(self, ex):
         self.banner.set_title(_("Får ikke kontakt med tjenesten vifted ({}). "
@@ -1274,6 +1296,12 @@ class MainWindow(Adw.ApplicationWindow):
             pump = st.get("pump")
             if local:
                 rpm.set_label(f"{r:.0f} RPM" if r is not None else (_("BIOS styrer") if out is None else ""))
+            problem = self.hardware_problem(ident, st)
+            row.set_tooltip_text(problem)
+            if problem:
+                pct.add_css_class("error")
+            else:
+                pct.remove_css_class("error")
             if out is None:
                 row.add_css_class("idle")   # styres ikke av Vifte: svakere tone
             else:
@@ -1637,6 +1665,14 @@ class MainWindow(Adw.ApplicationWindow):
             trig = fs.get("trigger") or [None, None]
             self.banner.set_title(_("NØDMODUS: {} er {} – alle styrte vifter går på 100 %").format(
                 self.model.display_name(trig[0], trig[0]), self.model.fmt_temp(trig[1])))
+            self.banner.set_button_label("")
+            self.banner.add_css_class("error")
+            self.banner.set_revealed(True)
+            self.progress.set_visible(False)
+            return
+        problems = self.hardware_problems()
+        if problems:
+            self.banner.set_title(" · ".join(problems))
             self.banner.set_button_label("")
             self.banner.add_css_class("error")
             self.banner.set_revealed(True)

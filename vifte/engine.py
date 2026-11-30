@@ -102,6 +102,10 @@ class Engine:
         self.custom_values = {}
         self.control_state = {}    # id -> dict(out, target, rpm ...)
         self.override = {}         # id -> prosent (kalibrering/paring)
+        # Maskinvarefeil per utgang (id -> {"kind": "write"|"release"|"full", "detail"}), vises i GUI-et
+        self.hw_errors = {}
+        self._write_fails = {}     # id -> skrivefeil på rad
+        self._write_pause = {}     # id -> tidspunkt (monotonic) da skriving prøves igjen
         self.interval = 1.0
         self.paused = False
         # Nødmodus: over denne temperaturen (CPU/GPU) går alle styrte vifter på 100 %.
@@ -463,6 +467,14 @@ class Engine:
                     log.warning("%s: styres igjen", ident)
             except Exception as ex:
                 self._control_failed(ident, ex)
+            state = self.control_state.get(ident)
+            ctl = self.resolve(ident) if ident else None
+            if state is not None:
+                err = self.hw_errors.get(ctl.id) if ctl is not None and ctl.kind == hw.CONTROL else None
+                if err:
+                    state["hw_error"] = dict(err)
+                else:
+                    state.pop("hw_error", None)
         # Kurver som ikke brukes av noen kontroll vises likevel i GUI-et.
         for c in self.cfg.curves:
             try:
@@ -490,7 +502,7 @@ class Engine:
             state["out"] = state["target"] = 100.0
             return
         if ctl.taken:
-            ctl.release()
+            self._release(ctl)
         state["out"] = state["target"] = None
 
     def _tick_control(self, ctl_cfg, now):
@@ -516,20 +528,20 @@ class Engine:
                 state["out"] = state["target"] = v
             else:
                 if ctl.taken:
-                    ctl.release()
+                    self._release(ctl)
                 state["out"] = state["target"] = None
             return
         if self.failsafe_active and not self.paused and (ctl.id in self.override or ctl_cfg.get("Enable")):
             self._apply(ctl, 100.0, True)
             state["out"] = state["target"] = 100.0
             return
-        if ctl.id in self.override:
+        if ctl.id in self.override and not self.paused:
             self._apply(ctl, self.override[ctl.id], True)
             state["out"] = state["target"] = self.override[ctl.id]
             return
         if not ctl_cfg.get("Enable") or self.paused:
             if ctl.taken:
-                ctl.release()
+                self._release(ctl)
             state["out"] = state["target"] = state["lost"] = None
             self._lost_since.pop(ident, None)
             return
@@ -566,7 +578,7 @@ class Engine:
             # Ingen gyldig verdi: hold forrige, ellers la BIOS styre.
             if state["out"] is None:
                 if ctl.taken:
-                    ctl.release()
+                    self._release(ctl)
                 return
             target = state["target"] if state["target"] is not None else state["out"]
         state["target"] = target
@@ -637,15 +649,49 @@ class Engine:
                 t = 0.0
         return round(t, 2)
 
+    WRITE_FAILS_BEFORE_RELEASE = 5   # skrivefeil på rad før viften gis tilbake til BIOS/driveren
+    WRITE_RETRY_AFTER = 30.0         # sekunder før Vifte prøver å skrive igjen
+
     def _apply(self, ctl, pct, force):
+        """Skriver til utgangen. Feiler skrivingen, vises det i GUI-et; etter flere feil på rad
+        gis viften tilbake til BIOS/driveren en stund i stedet for at ønsket verdi ser utført ut."""
+        now = time.monotonic()
+        if self._write_pause.get(ctl.id, 0) > now:
+            return
         try:
             ctl.set(pct, force)
         except Exception as e:
-            log.error("%s: kunne ikke sette %.0f %%: %s", ctl.id, pct, e)
+            text = str(e) or type(e).__name__
+            fails = self._write_fails.get(ctl.id, 0) + 1
+            self._write_fails[ctl.id] = fails
+            if fails == 1:
+                log.error("%s: kunne ikke sette %.0f %%: %s", ctl.id, pct, text)
+            if fails >= self.WRITE_FAILS_BEFORE_RELEASE:
+                log.error("%s: %d skrivefeil på rad – gir viften tilbake til BIOS/driver og prøver igjen om %.0f s",
+                          ctl.id, fails, self.WRITE_RETRY_AFTER)
+                self._release(ctl)
+                self._write_fails[ctl.id] = 0
+                self._write_pause[ctl.id] = now + self.WRITE_RETRY_AFTER
+            self.hw_errors[ctl.id] = {"kind": "write", "detail": text}
+            return
+        if self._write_fails.pop(ctl.id, None) or self.hw_errors.pop(ctl.id, None):
+            log.warning("%s: skriver til viften igjen", ctl.id)
+        self._write_pause.pop(ctl.id, None)
+
+    def _release(self, ctl):
+        """Gir én utgang tilbake til BIOS/driveren og noterer det som ikke gikk."""
+        if not ctl.release():
+            self.hw_errors[ctl.id] = {"kind": "release", "detail": ctl.release_error}
+            return False
+        if ctl.released_to == "full":
+            self.hw_errors[ctl.id] = {"kind": "full", "detail": ""}
+        elif ctl.id not in self._write_pause:
+            self.hw_errors.pop(ctl.id, None)
+        return True
 
     def release_all(self):
         for c in self.controls:
-            c.release()
+            self._release(c)
 
     # ------------------------------------------------------------ status til GUI
     def snapshot(self):

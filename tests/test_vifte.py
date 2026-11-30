@@ -981,6 +981,9 @@ class LookTests(unittest.TestCase):
         self.assertEqual(safety_state({**ok, "paused": True}), "paused")
         self.assertEqual(safety_state({**ok, "sensor_lost": {"controls": {"x": ["s"]}}}), "sensor_lost")
         self.assertEqual(safety_state({"failsafe": {"enabled": True, "active": True}}), "emergency")
+        broken = {**ok, "control_state": {"x": {"hw_error": {"kind": "write"}}}}
+        self.assertEqual(safety_state(broken), "hardware")
+        self.assertEqual(safety_state({**broken, "failsafe": {"enabled": True, "active": True}}), "emergency")
 
     SENSORS = [
         {"id": "/amdcpu/0/temperature/2", "name": "Core (Tctl/Tdie)", "kind": "temperature", "hardware": "AMD CPU"},
@@ -1614,6 +1617,23 @@ class HwmonTests(unittest.TestCase):
         self.assertEqual(hw.restore_saved_modes(), 0)
         self.assertEqual(self.read("pwm1_enable"), "1")
 
+    def test_release_falls_back_to_full_speed_when_auto_fails(self):
+        self.write("pwm1", "128")
+        self.write("pwm1_enable", "5")
+        b = hw.HwmonPwm(self.dir, 1)
+        b.take()
+        with mock.patch.object(hw, "_read", return_value="1"):   # står fortsatt i manuell modus
+            self.assertEqual(b.release(), "full")
+        self.assertEqual(self.read("pwm1"), "255")
+
+    def test_release_reports_auto(self):
+        self.write("pwm1", "128")
+        self.write("pwm1_enable", "5")
+        b = hw.HwmonPwm(self.dir, 1)
+        b.take()
+        self.assertEqual(b.release(), "auto")
+        self.assertEqual(self.read("pwm1_enable"), "5")
+
     def test_many_ccds_do_not_collide_with_the_summary_sensors(self):
         self.write("hwmon0/name", "k10temp")
         self.write("hwmon0/temp1_input", "40000")
@@ -1633,6 +1653,137 @@ class HwmonTests(unittest.TestCase):
         for s in sensors:
             s.update()
         self.assertEqual({s.id: s.value for s in sensors}["/amdcpu/0/temperature/9"], 38.0)
+
+
+class HardwareFaultTests(unittest.TestCase):
+    """Revisjonsfunn 11–13: feil mot maskinvaren skal synes og gi en trygg tilstand."""
+
+    def setUp(self):
+        EngineTests.setUp(self)
+        self.clock = [100.0]
+        patcher = mock.patch("vifte.engine.time.monotonic", lambda: self.clock[0])
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.fake.temps[CPU] = 50
+        self.backend = self.fake.backends[FAN0]
+
+    def tick(self, seconds=1):
+        self.clock[0] += seconds
+        self.e.tick()
+        return self.e.control_state[FAN0]
+
+    def test_failed_release_keeps_control_and_is_retried(self):
+        self.tick()
+        self.assertTrue(self.backend.taken)
+        broken = mock.Mock(side_effect=OSError("enable er skrivebeskyttet"))
+        with mock.patch.object(self.backend, "release", broken):
+            self.e.cfg.control(FAN0)["Enable"] = False
+            st = self.tick()
+            ctl = self.e.resolve(FAN0)
+            self.assertTrue(ctl.taken, "styringen beholdes når frigivingen feiler")
+            self.assertEqual(st["hw_error"]["kind"], "release")
+            self.tick()
+            self.assertEqual(broken.call_count, 2, "prøves igjen neste runde")
+        st = self.tick()
+        self.assertFalse(ctl.taken)
+        self.assertEqual(ctl.released_to, "auto")
+        self.assertNotIn("hw_error", st)
+
+    def test_fallback_to_full_speed_is_reported(self):
+        self.tick()
+        with mock.patch.object(self.backend, "release", return_value="full"):
+            self.e.cfg.control(FAN0)["Enable"] = False
+            st = self.tick()
+        self.assertEqual(st["hw_error"]["kind"], "full")
+        self.e.cfg.control(FAN0)["Enable"] = True
+        self.assertNotIn("hw_error", self.tick(), "forsvinner når Vifte styrer viften igjen")
+
+    def test_write_errors_are_shown_and_the_fan_is_handed_back(self):
+        self.e.cfg.control(FAN0)["ForceApply"] = True     # skriv hver runde
+        self.tick()
+        with mock.patch.object(self.backend, "write", side_effect=OSError("I/O-feil")):
+            st = self.tick()
+            self.assertEqual(st["hw_error"], {"kind": "write", "detail": "I/O-feil"})
+            for _ in range(Engine.WRITE_FAILS_BEFORE_RELEASE - 1):
+                st = self.tick()
+            self.assertFalse(self.backend.taken, "etter flere feil styrer BIOS viften")
+            self.assertEqual(st["hw_error"]["kind"], "write")
+            self.tick(5)
+            self.assertFalse(self.backend.taken, "ingen nye forsøk før pausen er over")
+        self.tick(Engine.WRITE_RETRY_AFTER)
+        st = self.tick()
+        self.assertTrue(self.backend.taken)
+        self.assertNotIn("hw_error", st)
+        self.assertAlmostEqual(self.backend.value, st["out"])
+
+    def test_pause_stops_calibration_override(self):
+        self.tick()
+        self.e.override[FAN0] = 30
+        self.e.paused = True
+        self.tick()
+        self.assertFalse(self.backend.taken, "pause gir viften til BIOS, også under kalibrering")
+        self.assertNotIn(30, self.backend.writes)
+
+    def test_pause_cancels_a_running_task(self):
+        d = Daemon(tempfile.mkdtemp(), dry_run=True, engine=self.e)
+        d.task = {"kind": "calibrate", "done": False, "cancel": False}
+        d.handle({"cmd": "settings", "paused": True})
+        self.assertTrue(d.task["cancel"])
+        self.assertTrue(self.e.paused)
+
+
+class SettingLimitTests(unittest.TestCase):
+    def test_limited(self):
+        from vifte.daemon import limited
+        self.assertEqual(limited("interval", 0), 0.25)
+        self.assertEqual(limited("interval", 1e6), 10.0)
+        self.assertEqual(limited("interval", "abc"), 1.0)
+        self.assertEqual(limited("interval", float("nan")), 1.0)
+        self.assertEqual(limited("interval", True), 1.0)
+        self.assertEqual(limited("mcp_floor", 33.7), 33)
+        self.assertEqual(limited("failsafe_temp", float("inf")), 95.0)
+        self.assertEqual(limited("sensor_lost_speed", 5), 30)
+
+    def test_startup_and_socket_use_the_same_limits(self):
+        d_dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d_dir)
+        with open(os.path.join(d_dir, "state.json"), "w") as f:
+            json.dump({"interval": 1e6, "failsafe_temp": "varmt", "sensor_lost_speed": 500}, f)
+        d = Daemon(d_dir, dry_run=True, engine=make_engine()[0])
+        self.assertEqual(d.engine.interval, 10.0)
+        self.assertEqual(d.settings["failsafe_temp"], 95.0)
+        self.assertEqual(d.settings["sensor_lost_speed"], 100)
+        d.handle({"cmd": "settings", "interval": 0, "failsafe_temp": float("nan")})
+        self.assertEqual(d.engine.interval, 0.25)
+        self.assertEqual(d.settings["failsafe_temp"], 95.0)
+
+
+class AtomicWriteTests(unittest.TestCase):
+    def test_backup_and_no_left_over_files(self):
+        from vifte.daemon import write_atomic
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d)
+        path = os.path.join(d, "Claude.json")
+        write_atomic(path, "første")
+        os.chmod(path, 0o640)
+        write_atomic(path, "andre", backup=True)
+        with open(path) as f, open(path + ".bak") as b:
+            self.assertEqual((f.read(), b.read()), ("andre", "første"))
+        self.assertEqual(sorted(os.listdir(d)), ["Claude.json", "Claude.json.bak"])
+        self.assertEqual(os.stat(path).st_mode & 0o777, 0o640, "rettighetene beholdes")
+
+    def test_failed_write_leaves_the_file_and_no_temp(self):
+        from vifte.daemon import write_atomic
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d)
+        path = os.path.join(d, "Claude.json")
+        write_atomic(path, "gammel")
+        with mock.patch("vifte.daemon.os.replace", side_effect=OSError("avbrutt")), \
+                self.assertRaises(OSError):
+            write_atomic(path, "ny")
+        with open(path) as f:
+            self.assertEqual(f.read(), "gammel")
+        self.assertEqual(os.listdir(d), ["Claude.json"])
 
 
 class ClientRetryTests(unittest.TestCase):
@@ -1669,6 +1820,28 @@ class ClientRetryTests(unittest.TestCase):
         c.call("state")
         self.assertEqual(c.call("state"), {"n": 1})
         self.assertEqual(len(files), 2)
+
+    def test_a_sent_command_that_changes_something_is_not_sent_again(self):
+        c, files = self.client([self.OK, b""], [self.OK])     # brudd etter at «load» er sendt
+        c.call("state")
+        with self.assertRaises(ConnectionError):
+            c.call("load", name="x")
+        self.assertEqual(len(files), 1)
+
+    def test_a_command_that_could_not_be_sent_is_retried(self):
+        c, files = self.client([self.OK], [self.OK])
+        c.call("state")
+        files[0].flush.side_effect = BrokenPipeError("tjenesten er startet på nytt")
+        self.assertEqual(c.call("load", name="x"), {"n": 1})
+        self.assertEqual(len(files), 2)
+
+    def test_close_closes_the_file_too(self):
+        c, files = self.client([self.OK])
+        c.call("state")
+        sock = c.sock
+        c.close()
+        files[0].close.assert_called_once()
+        sock.close.assert_called_once()
 
     def test_fresh_connection_that_closes_is_not_retried(self):
         c, files = self.client([b""], [self.OK])

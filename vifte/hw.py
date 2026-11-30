@@ -51,6 +51,8 @@ class Control:
         self.value = None       # sist leste prosent
         self.applied = None     # sist skrevne prosent
         self.taken = False      # har vi tatt over styringen?
+        self.released_to = None     # etter frigiving: «auto» (BIOS/driveren styrer) eller «full» (100 %)
+        self.release_error = None   # feilen fra siste mislykkede frigiving
 
     def update(self):
         try:
@@ -84,13 +86,26 @@ class Control:
         self.applied = None
 
     def release(self):
-        if self.taken:
-            try:
-                self.backend.release()
-            except Exception as e:
-                log.warning("%s: kunne ikke frigi: %s", self.id, e)
-            self.taken = False
-            self.applied = None
+        """Gir viften tilbake til BIOS/driveren. True når det lyktes (eller den ikke var tatt).
+        Feiler det, beholdes styringen, så det prøves igjen ved neste oppdatering i stedet for at
+        viften blir stående på siste verdi uten at noen styrer den."""
+        if not self.taken:
+            return True
+        try:
+            result = self.backend.release()
+        except Exception as e:
+            text = str(e) or type(e).__name__
+            if text != self.release_error:
+                log.error("%s: kunne ikke gi viften tilbake til BIOS/driver: %s", self.id, text)
+            self.release_error = text
+            return False
+        if self.release_error:
+            log.warning("%s: gitt tilbake til BIOS/driver", self.id)
+        self.taken = False
+        self.applied = None
+        self.release_error = None
+        self.released_to = result if result in ("auto", "full") else "auto"
+        return True
 
 
 # ---------------------------------------------------------------- hwmon
@@ -209,14 +224,17 @@ class HwmonPwm:
             log.info("[tørrkjøring] frigir %s", self.pwm)
             return
         if self.has_enable:
-            # Tilbake til det BIOS/driveren hadde (vanligvis automatisk).
+            # Tilbake til det BIOS/driveren hadde (vanligvis automatisk), og kontroller at det tok.
             orig = self.original_enable
             try:
                 _write(self.enable, orig if orig not in (None, "1") else "2")
-                return
+                if _read(self.enable) == "1":
+                    raise OSError("står fortsatt i manuell modus")
+                return "auto"
             except OSError as e:
                 log.warning("%s: kunne ikke gå tilbake til automatisk (%s), setter 100 %%", self.enable, e)
-        _write(self.pwm, 255)
+        _write(self.pwm, 255)       # en feil her sendes videre: da er viften ikke gitt tilbake
+        return "full"
 
 
 def _lhm_prefix(name, idx):
@@ -455,8 +473,14 @@ class NvFan:
             raise OSError(f"nvmlDeviceSetFanSpeed_v2 feilet ({r}), kjører som root?")
 
     def release(self):
-        if not self.dry_run:
-            Nvml.call("nvmlDeviceSetDefaultFanSpeed_v2", self.h, self.fan)
+        if self.dry_run:
+            return "auto"
+        if Nvml.call("nvmlDeviceSetDefaultFanSpeed_v2", self.h, self.fan) == 0:
+            return "auto"
+        r = Nvml.call("nvmlDeviceSetFanSpeed_v2", self.h, self.fan, 100)
+        if r != 0:
+            raise OSError(f"nvmlDeviceSetDefaultFanSpeed_v2 og 100 % feilet ({r})")
+        return "full"
 
 
 def scan_nvidia(dry_run=False):

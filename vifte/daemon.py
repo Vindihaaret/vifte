@@ -18,6 +18,7 @@ import socket
 import socketserver
 import struct
 import sys
+import tempfile
 import threading
 import time
 from collections import deque
@@ -50,21 +51,81 @@ def safe_name(name):
     return name
 
 
+def _fsync_dir(directory):
+    """Sørger for at en ny eller omdøpt fil i mappen overlever et strømbrudd."""
+    try:
+        fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
+
+
+def _replace_with(path, write, mode):
+    """Skriver til en unik midlertidig fil i samme mappe og bytter den inn til slutt."""
+    directory = os.path.dirname(path) or "."
+    fd, tmp = tempfile.mkstemp(prefix="." + os.path.basename(path) + ".", suffix=".tmp", dir=directory)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            write(f)
+            f.flush()
+            os.fsync(f.fileno())
+        os.chmod(tmp, mode)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
 def write_atomic(path, text, backup=False):
     """Skriver filen ferdig ved siden av og bytter den inn til slutt, så en feil underveis
     (full disk, strømbrudd) aldri etterlater en halv eller manglende fil. Med backup=True
-    kopieres den forrige utgaven til «.bak» først."""
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.write(text)
-        f.flush()
-        os.fsync(f.fileno())
+    kopieres den forrige utgaven til «.bak» først – også det atomisk. Den midlertidige filen har
+    et unikt navn, så to lagringer samtidig ikke skriver over hverandre."""
+    try:
+        mode = os.stat(path).st_mode & 0o777
+    except OSError:
+        mode = 0o644
     if backup and os.path.exists(path):
         try:
-            shutil.copyfile(path, path + ".bak")
+            with open(path, "rb") as old:
+                data = old.read()
+            _replace_with(path + ".bak", lambda f: f.write(data), mode)
         except OSError as e:
             log.warning("kunne ikke ta sikkerhetskopi av %s: %s", path, e)
-    os.replace(tmp, path)
+    _replace_with(path, lambda f: f.write(text.encode("utf-8")), mode)
+    _fsync_dir(os.path.dirname(path) or ".")
+
+
+# Grensene for tjenesteinnstillingene: (laveste, høyeste, type, standard). Brukes likt ved
+# oppstart (state.json), i sikkerhetsinnstillingene og i socket-kommandoen «settings».
+SETTING_LIMITS = {
+    "interval": (0.25, 10.0, float, 1.0),
+    "mcp_floor": (10, 60, int, 25),
+    "failsafe_temp": (70.0, 105.0, float, 95.0),
+    "sensor_lost_speed": (30, 100, int, 80),
+}
+
+
+def limited(key, value):
+    """Verdien innenfor grensene; et ugyldig tall (tekst, NaN, uendelig) gir standardverdien."""
+    lo, hi, kind, default = SETTING_LIMITS[key]
+    if isinstance(value, bool):
+        return default
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return default
+    if not math.isfinite(v):
+        return default
+    return kind(max(lo, min(hi, v)))
 
 
 def sd_notify(message):
@@ -112,13 +173,9 @@ class Daemon:
                 log.error("%s er ugyldig, bruker standardinnstillinger", self.state_file)
         except (OSError, ValueError):
             pass
-        # En ødelagt verdi i filen skal ikke hindre tjenesten i å starte.
-        for key in ("interval", "mcp_floor", "failsafe_temp", "sensor_lost_speed"):
-            try:
-                if not math.isfinite(float(self.settings[key])):
-                    raise ValueError(key)
-            except (TypeError, ValueError):
-                self.settings[key] = defaults[key]
+        # En ødelagt verdi i filen skal ikke hindre tjenesten i å starte, og alt holdes innenfor grensene.
+        for key in SETTING_LIMITS:
+            self.settings[key] = limited(key, self.settings.get(key))
         if not isinstance(self.settings.get("current"), str) or not self.settings["current"].strip():
             self.settings["current"] = defaults["current"]
         for key, kind in (("aliases", dict), ("pumps", dict), ("claude_locked", list)):
@@ -155,9 +212,8 @@ class Daemon:
         """Nødmodus og sensortap-sikring er alltid på når Claude (MCP) har tilgang."""
         st = self.settings
         mcp = bool(st.get("mcp_enabled"))
-        st["mcp_floor"] = int(max(10, min(60, float(st.get("mcp_floor", 25)))))
-        st["failsafe_temp"] = float(max(70, min(105, float(st.get("failsafe_temp", 95)))))
-        st["sensor_lost_speed"] = int(max(30, min(100, float(st.get("sensor_lost_speed", 80)))))
+        for key in ("mcp_floor", "failsafe_temp", "sensor_lost_speed"):
+            st[key] = limited(key, st.get(key))
         self.engine.failsafe_enabled = bool(st.get("failsafe_enabled")) or mcp
         self.engine.failsafe_temp = st["failsafe_temp"]
         self.engine.sensor_lost_enabled = bool(st.get("sensor_lost_enabled", True)) or mcp
@@ -691,15 +747,18 @@ class Daemon:
         if cmd == "settings":
             with self.lock:
                 if "interval" in req:
-                    e.interval = max(0.25, min(10.0, float(req["interval"])))
+                    e.interval = limited("interval", req["interval"])
                 if "paused" in req:
                     e.paused = bool(req["paused"])
+                    if e.paused and self.task and not self.task.get("done"):
+                        # Kalibrering og paring styrer viftene selv; pause betyr at BIOS tar over.
+                        self.task["cancel"] = True
                 for key in ("mcp_enabled", "failsafe_enabled", "sensor_lost_enabled"):
                     if key in req:
                         self.settings[key] = bool(req[key])
                 for key in ("mcp_floor", "failsafe_temp", "sensor_lost_speed"):
                     if key in req:
-                        self.settings[key] = float(req[key])
+                        self.settings[key] = limited(key, req[key])
                 self.apply_safety()
             self.save_settings()
             return {"safety": self.safety()}

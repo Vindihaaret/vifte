@@ -210,6 +210,8 @@ def safety_state(state):
     failsafe = state.get("failsafe") or {}
     if failsafe.get("active"):
         return "emergency"
+    if any(st.get("hw_error") or st.get("error") for st in (state.get("control_state") or {}).values()):
+        return "hardware"
     if (state.get("sensor_lost") or {}).get("controls"):
         return "sensor_lost"
     if state.get("paused"):

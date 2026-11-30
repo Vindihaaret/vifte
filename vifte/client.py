@@ -34,11 +34,13 @@ class Client:
         self.sock, self.file = s, s.makefile("rwb")
 
     def close(self):
-        if self.sock:
-            try:
-                self.sock.close()
-            except OSError:
-                pass
+        # Filobjektet holder også på socketen: lukk begge, ellers blir den liggende åpen.
+        for obj in (self.file, self.sock):
+            if obj is not None:
+                try:
+                    obj.close()
+                except OSError:
+                    pass
         self.sock = self.file = None
 
     def call(self, cmd, **kw):
@@ -52,14 +54,20 @@ class Client:
         debuglog.call(cmd, kw, (time.monotonic() - start) * 1000, result=resp)
         return resp
 
+    # Kommandoer som bare leser (eller kan sendes to ganger uten virkning) kan prøves på nytt selv
+    # om forbindelsen brytes etter at de er sendt. Andre prøves på nytt bare når selve sendingen feilet.
+    RETRY_SAFE = {"state", "get_config", "export", "history", "mcp_tools", "cancel"}
+
     def _call(self, cmd, **kw):
         for attempt in (0, 1):
             reused = self.sock is not None
+            sent = False
             try:
                 if self.sock is None:
                     self.connect()
                 self.file.write((json.dumps({"cmd": cmd, **kw}) + "\n").encode())
                 self.file.flush()
+                sent = True
                 line = self.file.readline()
                 if not line:
                     raise ConnectionError("tjenesten lukket forbindelsen")
@@ -71,8 +79,9 @@ class Client:
                 raise
             except (OSError, ConnectionError):
                 self.close()
-                # Bare en gammel forbindelse (tjenesten er startet på nytt) prøves én gang til.
-                if attempt or not reused:
+                # Bare en gammel forbindelse (tjenesten er startet på nytt) prøves én gang til, og
+                # en kommando som endrer noe bare hvis den ikke rakk å bli sendt.
+                if attempt or not reused or (sent and cmd not in self.RETRY_SAFE):
                     raise
         if not resp.pop("ok", False):
             raise DaemonError(resp.get("error", "ukjent feil"))
