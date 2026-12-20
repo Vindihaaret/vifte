@@ -801,6 +801,18 @@ class UpdaterTests(unittest.TestCase):
         self.assertFalse(updater.due(None, now, interval=0))
         self.assertTrue(updater.due("tull", now, interval=86400))
 
+    def test_remind_same_version_after_interval(self):
+        from vifte import updater
+        now = 1_800_000_000
+        seen = {"tag": "v2.0.8", "at": now - 2 * 86400}
+        self.assertTrue(updater.should_remind("v2.0.8", None, now, 1))
+        self.assertTrue(updater.should_remind("v2.0.9", seen, now, 30))    # ny versjon: med én gang
+        self.assertTrue(updater.should_remind("v2.0.8", seen, now, 1))     # daglig: et døgn er gått
+        self.assertFalse(updater.should_remind("v2.0.8", seen, now, 7))    # ukentlig: ikke ennå
+        self.assertFalse(updater.should_remind("v2.0.8", seen, now, 0))    # «Aldri»: 7 dager
+        self.assertTrue(updater.should_remind("v2.0.8", {"tag": "v2.0.8", "at": now - 8 * 86400}, now, 0))
+        self.assertTrue(updater.should_remind("v2.0.8", {"tag": "v2.0.8"}, now, 7))
+
     def test_interval_setting(self):
         from vifte import updater
         self.assertEqual(updater.interval_from(None, True), 30)    # gammelt oppsett: på

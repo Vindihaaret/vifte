@@ -16,6 +16,7 @@ from ..i18n import _, get_setting, set_setting  # noqa: E402
 
 FIRST_CHECK_DELAY = 60          # s etter oppstart (nettet er kanskje ikke oppe ved innlogging)
 RECHECK_EVERY = 3600            # hvor ofte vi ser om intervallet er gått
+RETRY_AFTER = (120, 600, 1800)  # s: nye forsøk når en automatisk sjekk feiler (nettet ikke oppe ennå)
 INTERVAL_DAYS = updater.INTERVAL_DAYS
 
 
@@ -56,6 +57,7 @@ class UpdateManager:
         self.app = app
         self.latest = None
         self._busy = False
+        self._failures = 0
         action = Gio.SimpleAction.new("show-update", None)
         action.connect("activate", lambda *_a: self.latest and self.show_dialog(self.latest))
         app.add_action(action)
@@ -99,7 +101,13 @@ class UpdateManager:
             debuglog.error("update check failed: %s", err)
             if manual:
                 self._message(_("Kunne ikke se etter oppdateringer"), _("Feil: {}").format(err))
+            elif self._failures < len(RETRY_AFTER):
+                delay = RETRY_AFTER[self._failures]
+                self._failures += 1
+                debuglog.info("retrying update check in %s s", delay)
+                GLib.timeout_add_seconds(delay, lambda: self.check(manual=False) and False)
             return False
+        self._failures = 0
         set_setting("last_update_check", time.time())
         newer = updater.is_newer(info["tag"])
         if not newer:
@@ -110,6 +118,10 @@ class UpdateManager:
         self.latest = info
         if not manual and get_setting("skipped_version") == info["tag"]:
             return False
+        if not manual and not updater.should_remind(info["tag"], get_setting("update_notified"),
+                                                    days=interval_days()):
+            return False   # alt varslet om denne versjonen; vent til neste intervall
+        set_setting("update_notified", {"tag": info["tag"], "at": time.time()})
         win = self.app.window
         if manual or (win is not None and win.get_visible()):
             self.show_dialog(info)

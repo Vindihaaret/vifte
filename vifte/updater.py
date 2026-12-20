@@ -56,6 +56,22 @@ def interval_from(days, legacy_auto=True):
     return days if days in INTERVAL_DAYS else CHECK_INTERVAL // 86400
 
 
+REMIND_FALLBACK_DAYS = 7        # når automatisk sjekk står på «Aldri» (bare sjekk ved oppstart)
+
+
+def should_remind(tag, notified, now=None, days=30):
+    """Skal en automatisk sjekk varsle om «tag»? En versjon brukeren alt er varslet om,
+    minnes det om igjen først etter samme intervall som de automatiske sjekkene."""
+    if not isinstance(notified, dict) or notified.get("tag") != tag:
+        return True
+    now = time.time() if now is None else now
+    wait = (days if days and days > 0 else REMIND_FALLBACK_DAYS) * 86400
+    try:
+        return now - float(notified.get("at")) >= wait
+    except (TypeError, ValueError):
+        return True
+
+
 def due(last_check, now=None, enabled=True, interval=CHECK_INTERVAL):
     if not enabled or not interval or interval <= 0:
         return False
