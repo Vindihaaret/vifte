@@ -792,6 +792,24 @@ class UpdaterTests(unittest.TestCase):
         self.assertTrue(updater.due(now - 31 * 86400, now))
         self.assertFalse(updater.due(None, now, enabled=False))
 
+    def test_custom_interval(self):
+        from vifte import updater
+        now = 1_800_000_000
+        self.assertTrue(updater.due(now - 2 * 86400, now, interval=86400))
+        self.assertFalse(updater.due(now - 3600, now, interval=86400))
+        self.assertTrue(updater.due(now - 8 * 86400, now, interval=7 * 86400))
+        self.assertFalse(updater.due(None, now, interval=0))
+        self.assertTrue(updater.due("tull", now, interval=86400))
+
+    def test_interval_setting(self):
+        from vifte import updater
+        self.assertEqual(updater.interval_from(None, True), 30)    # gammelt oppsett: på
+        self.assertEqual(updater.interval_from(None, False), 0)    # gammelt oppsett: av
+        self.assertEqual(updater.interval_from(7), 7)
+        self.assertEqual(updater.interval_from(0, True), 0)
+        self.assertEqual(updater.interval_from(5), 30)             # ukjent verdi
+        self.assertEqual(updater.interval_from("x"), 30)
+
     def test_release_info_rejects_prereleases(self):
         from vifte import updater
         info = updater.release_info({"tag_name": "v1.2.0", "body": "x", "html_url": "u"})

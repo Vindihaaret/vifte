@@ -1,4 +1,4 @@
-"""Oppdateringer fra appen: manuell sjekk, månedlig automatisk sjekk og installasjon."""
+"""Oppdateringer fra appen: manuell sjekk, sjekk ved oppstart, automatisk sjekk og installasjon."""
 import re
 import shutil
 import sys
@@ -15,11 +15,22 @@ from .. import __version__, debuglog, updater  # noqa: E402
 from ..i18n import _, get_setting, set_setting  # noqa: E402
 
 FIRST_CHECK_DELAY = 60          # s etter oppstart (nettet er kanskje ikke oppe ved innlogging)
-RECHECK_EVERY = 6 * 3600        # hvor ofte vi ser om det har gått en måned
+RECHECK_EVERY = 3600            # hvor ofte vi ser om intervallet er gått
+INTERVAL_DAYS = updater.INTERVAL_DAYS
 
 
-def auto_enabled():
-    return bool(get_setting("auto_update_check", True))
+def interval_days():
+    """Dager mellom automatiske sjekker (0 = av)."""
+    return updater.interval_from(get_setting("update_check_interval"),
+                                 bool(get_setting("auto_update_check", True)))
+
+
+def set_interval_days(days):
+    set_setting("update_check_interval", int(days))
+
+
+def check_on_startup():
+    return bool(get_setting("update_check_startup", False))
 
 
 def last_checked():
@@ -51,10 +62,19 @@ class UpdateManager:
 
     # ------------------------------------------------------------ sjekk
     def start_auto(self):
-        GLib.timeout_add_seconds(FIRST_CHECK_DELAY, self._auto_tick)
+        GLib.timeout_add_seconds(FIRST_CHECK_DELAY, self._first_tick)
+
+    def _first_tick(self):
+        if check_on_startup():
+            debuglog.info("update check at startup")
+            self.check(manual=False)
+            GLib.timeout_add_seconds(RECHECK_EVERY, self._auto_tick)
+            return False
+        return self._auto_tick()
 
     def _auto_tick(self):
-        if updater.due(last_checked(), enabled=auto_enabled()):
+        if updater.due(last_checked(), interval=interval_days() * 86400):
+            debuglog.info("scheduled update check (every %s days)", interval_days())
             self.check(manual=False)
         GLib.timeout_add_seconds(RECHECK_EVERY, self._auto_tick)
         return False

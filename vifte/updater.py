@@ -41,11 +41,29 @@ def is_installed():
     return pkg.startswith(INSTALL_DIR + os.sep)
 
 
-def due(last_check, now=None, enabled=True):
-    if not enabled:
+INTERVAL_DAYS = (0, 1, 7, 30)   # valgene for automatisk sjekk (0 = aldri)
+
+
+def interval_from(days, legacy_auto=True):
+    """Dager mellom automatiske sjekker ut fra innstillingen. Eldre oppsett hadde bare
+    av/på (månedlig), så mangler intervallet brukes den gamle bryteren."""
+    if days is None:
+        return CHECK_INTERVAL // 86400 if legacy_auto else 0
+    try:
+        days = int(days)
+    except (TypeError, ValueError):
+        return CHECK_INTERVAL // 86400
+    return days if days in INTERVAL_DAYS else CHECK_INTERVAL // 86400
+
+
+def due(last_check, now=None, enabled=True, interval=CHECK_INTERVAL):
+    if not enabled or not interval or interval <= 0:
         return False
     now = time.time() if now is None else now
-    return not last_check or now - float(last_check) >= CHECK_INTERVAL
+    try:
+        return not last_check or now - float(last_check) >= interval
+    except (TypeError, ValueError):
+        return True
 
 
 def fetch_latest(timeout=10):

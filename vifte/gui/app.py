@@ -26,7 +26,8 @@ from .look import (board_choice, board_sensors, disk_selection, disks, fan_summa
                    heat_step, HISTORY_RANGES, history_ticks, LIVE_KEEP, merge_history, PALETTE, palette_css,
                    safety_state, temp_status)
 from .tray import Tray  # noqa: E402
-from .update import UpdateManager, auto_enabled, last_checked  # noqa: E402
+from .update import (INTERVAL_DAYS, UpdateManager, check_on_startup, interval_days,  # noqa: E402
+                     last_checked, set_interval_days)
 
 APP_ID = "no.vifte.Vifte"
 UNINSTALLER = "/usr/local/bin/vifte-uninstall"
@@ -2289,9 +2290,13 @@ class MainWindow(Adw.ApplicationWindow):
         from ..i18n import set_setting
         g = Adw.PreferencesGroup(title=_("Oppdateringer"))
         page.add(g)
-        g.add(switch_row(_("Se etter oppdateringer automatisk"), auto_enabled(),
-                         lambda v: set_setting("auto_update_check", v),
-                         _("Én gang i måneden, fra GitHub")))
+        g.add(switch_row(_("Se etter oppdateringer ved oppstart"), check_on_startup(),
+                         lambda v: set_setting("update_check_startup", v),
+                         _("Når Vifte starter, for eksempel ved innlogging")))
+        names = {0: _("Aldri"), 1: _("Hver dag"), 7: _("Hver uke"), 30: _("Hver måned")}
+        g.add(combo_row(_("Se etter oppdateringer automatisk"),
+                        [(d, names[d]) for d in INTERVAL_DAYS], interval_days(),
+                        set_interval_days, subtitle=_("Fra GitHub, mens Vifte kjører")))
         ts = last_checked()
         when = GLib.DateTime.new_from_unix_local(int(ts)).format("%x") if ts else _("aldri")
         row = Adw.ActionRow(title=_("Se etter oppdateringer nå"),
