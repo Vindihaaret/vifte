@@ -67,9 +67,21 @@ def should_remind(tag, notified, now=None, days=30):
     now = time.time() if now is None else now
     wait = (days if days and days > 0 else REMIND_FALLBACK_DAYS) * 86400
     try:
-        return now - float(notified.get("at")) >= wait
+        elapsed = now - float(notified.get("at"))
     except (TypeError, ValueError):
         return True
+    return elapsed < 0 or elapsed >= wait       # < 0: klokka gikk foran da vi varslet
+
+
+def reminder_due(notified, skipped=None, now=None, days=30, current=__version__):
+    """Er det tid for å minne om en nyere versjon brukeren alt er varslet om? Sjekker som ikke
+    varslet flytter «last_update_check», så påminnelsen må ha sin egen frist."""
+    if not days or days <= 0 or not isinstance(notified, dict):
+        return False
+    tag = notified.get("tag")
+    if not isinstance(tag, str) or tag == skipped or not is_newer(tag, current):
+        return False
+    return should_remind(tag, notified, now, days)
 
 
 def due(last_check, now=None, enabled=True, interval=CHECK_INTERVAL):
@@ -77,9 +89,10 @@ def due(last_check, now=None, enabled=True, interval=CHECK_INTERVAL):
         return False
     now = time.time() if now is None else now
     try:
-        return not last_check or now - float(last_check) >= interval
+        elapsed = now - float(last_check or 0)
     except (TypeError, ValueError):
         return True
+    return not last_check or elapsed < 0 or elapsed >= interval     # < 0: klokka gikk foran sist
 
 
 def fetch_latest(timeout=10):

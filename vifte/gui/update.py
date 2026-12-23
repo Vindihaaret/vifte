@@ -57,7 +57,9 @@ class UpdateManager:
         self.app = app
         self.latest = None
         self._busy = False
+        self._manual_pending = False    # brukeren ba om en sjekk mens en automatisk pågikk
         self._failures = 0
+        self._retry_id = 0
         action = Gio.SimpleAction.new("show-update", None)
         action.connect("activate", lambda *_a: self.latest and self.show_dialog(self.latest))
         app.add_action(action)
@@ -75,14 +77,28 @@ class UpdateManager:
         return self._auto_tick()
 
     def _auto_tick(self):
-        if updater.due(last_checked(), interval=interval_days() * 86400):
-            debuglog.info("scheduled update check (every %s days)", interval_days())
+        days = interval_days()
+        if (updater.due(last_checked(), interval=days * 86400)
+                or updater.reminder_due(get_setting("update_notified"), get_setting("skipped_version"), days=days)):
+            debuglog.info("scheduled update check (every %s days)", days)
             self.check(manual=False)
         GLib.timeout_add_seconds(RECHECK_EVERY, self._auto_tick)
         return False
 
+    def _cancel_retry(self):
+        if self._retry_id:
+            GLib.source_remove(self._retry_id)
+            self._retry_id = 0
+
+    def _retry(self):
+        self._retry_id = 0
+        if check_on_startup() or interval_days():   # kan være slått av mens vi ventet
+            self.check(manual=False)
+        return False
+
     def check(self, manual=True):
         if self._busy:
+            self._manual_pending = self._manual_pending or manual
             return
         self._busy = True
 
@@ -96,19 +112,28 @@ class UpdateManager:
 
     def _done(self, info, err, manual):
         self._busy = False
+        automatic = not manual
+        manual = manual or self._manual_pending
+        self._manual_pending = False
         if err is not None:
             print("oppdateringssjekk feilet:", err, file=sys.stderr)
             debuglog.error("update check failed: %s", err)
             if manual:
                 self._message(_("Kunne ikke se etter oppdateringer"), _("Feil: {}").format(err))
-            elif self._failures < len(RETRY_AFTER):
+            if automatic and self._failures < len(RETRY_AFTER):
                 delay = RETRY_AFTER[self._failures]
                 self._failures += 1
                 debuglog.info("retrying update check in %s s", delay)
-                GLib.timeout_add_seconds(delay, lambda: self.check(manual=False) and False)
+                self._cancel_retry()
+                self._retry_id = GLib.timeout_add_seconds(delay, self._retry)
             return False
         self._failures = 0
+        self._cancel_retry()
         set_setting("last_update_check", time.time())
+        notified = get_setting("update_notified")
+        if isinstance(notified, dict) and notified.get("tag") != info["tag"]:
+            notified = None             # varselet gjaldt en annen versjon enn den siste
+            set_setting("update_notified", None)
         newer = updater.is_newer(info["tag"])
         if not newer:
             if manual:
@@ -118,8 +143,7 @@ class UpdateManager:
         self.latest = info
         if not manual and get_setting("skipped_version") == info["tag"]:
             return False
-        if not manual and not updater.should_remind(info["tag"], get_setting("update_notified"),
-                                                    days=interval_days()):
+        if not manual and not updater.should_remind(info["tag"], notified, days=interval_days()):
             return False   # alt varslet om denne versjonen; vent til neste intervall
         set_setting("update_notified", {"tag": info["tag"], "at": time.time()})
         win = self.app.window

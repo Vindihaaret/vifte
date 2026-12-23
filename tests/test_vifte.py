@@ -813,6 +813,26 @@ class UpdaterTests(unittest.TestCase):
         self.assertTrue(updater.should_remind("v2.0.8", {"tag": "v2.0.8", "at": now - 8 * 86400}, now, 0))
         self.assertTrue(updater.should_remind("v2.0.8", {"tag": "v2.0.8"}, now, 7))
 
+    def test_clock_was_ahead(self):
+        from vifte import updater
+        now = 1_800_000_000
+        ahead = now + 365 * 86400
+        self.assertTrue(updater.due(ahead, now))
+        self.assertFalse(updater.due(ahead, now, interval=0))
+        self.assertTrue(updater.should_remind("v2.0.8", {"tag": "v2.0.8", "at": ahead}, now, 7))
+
+    def test_reminder_due(self):
+        from vifte import updater
+        now = 1_800_000_000
+        old = {"tag": "v2.0.8", "at": now - 30 * 86400}
+        self.assertTrue(updater.reminder_due(old, None, now, 30, "2.0.7"))
+        self.assertFalse(updater.reminder_due(dict(old, at=now - 29 * 86400), None, now, 30, "2.0.7"))
+        self.assertFalse(updater.reminder_due(old, None, now, 30, "2.0.8"))        # alt oppdatert
+        self.assertFalse(updater.reminder_due(old, "v2.0.8", now, 30, "2.0.7"))    # hoppet over
+        self.assertFalse(updater.reminder_due(old, None, now, 0, "2.0.7"))         # «Aldri»
+        self.assertFalse(updater.reminder_due(None, None, now, 30, "2.0.7"))
+        self.assertFalse(updater.reminder_due({"tag": 5, "at": 0}, None, now, 30, "2.0.7"))
+
     def test_interval_setting(self):
         from vifte import updater
         self.assertEqual(updater.interval_from(None, True), 30)    # gammelt oppsett: på
