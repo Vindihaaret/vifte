@@ -108,7 +108,10 @@ CPU og GPU skilles også på lyshet (GPU-linjen er lysere i mørk modus), ikke b
 | Rolig / i orden | `#2EC27E` | prikk i «Rolig»-merke, Sikkerhet-ikon, statuskort |
 | Varm / pause | `#E5A50A` | «Varm»-merke, Sikkerhet-ikon ved pause eller nødmodus av |
 | Het | `#E66100` | «Het»-merke |
-| Nødmodus | `#E01B24` | banner, Sikkerhet-ikon, stiplet nødlinje i grafen |
+| Nødmodus | `#E01B24` | banner, Sikkerhet-ikon |
+| Nødlinje | `#FF7B7B` mørk / `#C01C28` lys (`vifte_emergency_line`) | stiplet nødlinje i grafen |
+
+Symbolet på grønn og gul flate er mørkt (`vifte_status_fg`, `#1D1D1F`), på rød flate hvitt (endret etter 2.1.0).
 
 Terskler som i dag (`look.py`): Rolig < 60 °C, Varm < 80 °C, Het ≥ 80 °C.
 
@@ -136,6 +139,9 @@ Adwaita-kort, ingen bakgrunnsgradient.
 ---
 
 ## 3. Mål og typografi
+
+Skriftstørrelsene under er i px ved vanlig tekststørrelse. I `style.css` skrives de i pt (1 px = 0.75 pt), og
+grafene ganger med tekstskalaen, så alt følger «Stor tekst» i GNOME.
 
 | Element | Verdi |
 |---|---|

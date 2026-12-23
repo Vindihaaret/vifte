@@ -1109,6 +1109,22 @@ class LookTests(unittest.TestCase):
         self.assertEqual(neighbours(["a", "b", "c"], "c"), ("b", None))
         self.assertEqual(neighbours(["a"], "x"), (None, None))
 
+    def test_css_font_sizes_follow_text_scaling(self):
+        path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "vifte", "gui", "style.css")
+        with open(path, encoding="utf-8") as f:
+            self.assertNotRegex(f.read(), r"font-size:\s*[\d.]+px")   # px følger ikke «Stor tekst»
+
+    def test_status_colors_have_contrast(self):
+        from vifte.gui.look import STATUS_COLORS
+
+        def lum(c):
+            v = [int(c[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+            r, g, b = (x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4 for x in v)
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b
+        fg = lum(STATUS_COLORS["vifte_status_fg"])
+        for name in ("vifte_calm", "vifte_warm"):
+            self.assertGreaterEqual((lum(STATUS_COLORS[name]) + 0.05) / (fg + 0.05), 4.5)
+
     def test_history_ticks(self):
         from vifte.gui.look import HISTORY_RANGES, history_ticks
         self.assertEqual(history_ticks(5), [5, 4, 3, 2, 1, 0])

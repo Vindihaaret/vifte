@@ -14,6 +14,7 @@ PALETTE = {
         "vifte_gpu": "#D29A6C", "vifte_gpu_surface": "#9A6236",
         "vifte_neutral": "#DCDEE3", "vifte_neutral_surface": "#4A505C", "vifte_idle": "alpha(#DCDEE3, 0.38)",
         "vifte_accent": "#F0A400", "vifte_accent_text": "#F5B83D",
+        "vifte_emergency_line": "#FF7B7B",
         "vifte_text": "#F5F5F7", "vifte_sub": "#B4B8C2",
         "vifte_sidebar": "alpha(white, 0.075)", "vifte_card": "alpha(white, 0.055)",
         "vifte_fill": "alpha(white, 0.08)", "vifte_track": "alpha(white, 0.10)", "vifte_line": "alpha(white, 0.09)",
@@ -24,6 +25,7 @@ PALETTE = {
         "vifte_gpu": "#9A5B26", "vifte_gpu_surface": "#9A6236",
         "vifte_neutral": "#2E3138", "vifte_neutral_surface": "#5B616C", "vifte_idle": "alpha(#2E3138, 0.32)",
         "vifte_accent": "#C47F00", "vifte_accent_text": "#8F5D00",
+        "vifte_emergency_line": "#C01C28",
         "vifte_text": "#1D1D1F", "vifte_sub": "#55585E",
         "vifte_sidebar": "alpha(white, 0.62)", "vifte_card": "alpha(white, 0.66)",
         "vifte_fill": "alpha(black, 0.055)", "vifte_track": "alpha(black, 0.08)", "vifte_line": "alpha(black, 0.08)",
@@ -31,7 +33,8 @@ PALETTE = {
     },
 }
 STATUS_COLORS = {"vifte_calm": "#2EC27E", "vifte_warm": "#E5A50A", "vifte_hot": "#E66100",
-                 "vifte_emergency": "#E01B24"}
+                 "vifte_emergency": "#E01B24",
+                 "vifte_status_fg": "#1D1D1F"}   # symbolet på grønn og gul flate (hvitt gir bare ca. 2:1)
 
 
 def palette_css(dark, css_vars=False, own_accent=True):

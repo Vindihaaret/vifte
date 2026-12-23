@@ -17,6 +17,11 @@ def _color(widget, name, fallback):
     return rgba if ok else Gdk.RGBA(*fallback)
 
 
+def _scale(widget):
+    """Tekstskalaen i skrivebordet («Stor tekst»), 1.0 som vanlig."""
+    return max(1.0, widget.get_settings().get_property("gtk-xft-dpi") / 1024 / 96)
+
+
 def _fade(color, top, bottom, strength=0.28):
     """Fyll som tones ut nedover."""
     grad = cairo.LinearGradient(0, top, 0, bottom)
@@ -64,7 +69,8 @@ class CurveGraph(Gtk.DrawingArea):
     # ---- koordinater
     def _area(self):
         w, h = self.get_width(), self.get_height()
-        return PAD_L, PAD_T, max(1, w - PAD_L - PAD_R), max(1, h - PAD_T - PAD_B)
+        k = _scale(self)
+        return PAD_L * k, PAD_T, max(1, w - PAD_L * k - PAD_R), max(1, h - PAD_T - PAD_B * k)
 
     def to_px(self, x, y):
         ax, ay, aw, ah = self._area()
@@ -208,7 +214,8 @@ class CurveGraph(Gtk.DrawingArea):
         (x0, x1), (y0, y1) = self.x_range, self.y_range
         cr.set_line_width(1)
         cr.select_font_face("Sans")
-        cr.set_font_size(11 if self.get_height() > 150 else 9.5)
+        k = _scale(self)
+        cr.set_font_size((11 if self.get_height() > 150 else 9.5) * k)
         # rutenett
         def nice(span):
             raw = span / 6
@@ -223,7 +230,7 @@ class CurveGraph(Gtk.DrawingArea):
             cr.set_source_rgba(fg.red, fg.green, fg.blue, 0.6)
             t = self._fmt_x(val)
             ext = cr.text_extents(t)
-            cr.move_to(px - ext.width / 2, ay + ah + 16)
+            cr.move_to(min(px - ext.width / 2, w - ext.width - 1), ay + ah + 16 * k)
             cr.show_text(t)
         for val in _ticks(y0, y1, nice(y1 - y0)):
             _, py = self.to_px(x0, val)
@@ -387,10 +394,11 @@ class HistoryGraph(Gtk.DrawingArea):
 
     def _draw(self, area, cr, w, h):
         fg = _color(self, "window_fg_color", (0.9, 0.9, 0.9, 1))
-        ax, ay = self.PAD_L, self.PAD_T
-        aw, ah = max(1, w - self.PAD_L - self.PAD_R), max(1, h - self.PAD_T - self.PAD_B)
+        k = _scale(self)
+        ax, ay = self.PAD_L * k, self.PAD_T
+        aw, ah = max(1, w - ax - self.PAD_R), max(1, h - self.PAD_T - self.PAD_B * k)
         cr.select_font_face("Sans")
-        cr.set_font_size(11)
+        cr.set_font_size(11 * k)
         end = self.t[-1] if self.t else 0
         start = end - self.minutes * 60
         keep = [i for i, t in enumerate(self.t) if t >= start]
@@ -427,10 +435,10 @@ class HistoryGraph(Gtk.DrawingArea):
             ext = cr.text_extents(text)
             tx = ax if i == 0 else ax + aw - ext.width if i == len(self.x_labels) - 1 else x - ext.width / 2
             cr.set_source_rgba(fg.red, fg.green, fg.blue, 0.6)
-            cr.move_to(tx, ay + ah + 18)
+            cr.move_to(tx, ay + ah + 18 * k)
             cr.show_text(text)
         if self.limit is not None and lo <= self.limit <= hi:
-            red = _color(self, "vifte_emergency", (0.88, 0.1, 0.14, 1))
+            red = _color(self, "vifte_emergency_line", (0.88, 0.1, 0.14, 1))
             _x, y = px(start, self.limit)
             cr.set_source_rgba(red.red, red.green, red.blue, 0.9)
             cr.set_dash([5, 4])

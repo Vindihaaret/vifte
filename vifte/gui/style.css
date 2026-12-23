@@ -1,8 +1,9 @@
 /* Vifte – stil for hovedvinduet. Fargene @vifte_* kommer fra look.palette_css() og følger lys/mørk modus.
-   Bare @define-color, alpha() og mix(): var() og color-mix() krever nyere GTK enn 4.12. */
+   Bare @define-color, alpha() og mix(): var() og color-mix() krever nyere GTK enn 4.12.
+   Skriftstørrelser står i pt (1 px = 0.75 pt), så de følger «Stor tekst» i skrivebordet; px gjør ikke det. */
 
 .vifte-card { padding: 14px 16px; min-width: 260px; }
-.vifte-big { font-size: 30px; font-weight: 700; letter-spacing: -0.8px; font-feature-settings: "tnum"; }
+.vifte-big { font-size: 22.5pt; font-weight: 700; letter-spacing: -0.8px; font-feature-settings: "tnum"; }
 .vifte-sub { font-feature-settings: "tnum"; }
 
 /* ---- Glass: bare i hovedvinduet, og ikke i høykontrast (da mangler klassen vifte-glass).
@@ -33,8 +34,8 @@
 
 /* ---- Sidehode og sidefelt */
 .vifte-page-header { min-height: 72px; }
-.vifte-page-title { font-size: 26px; font-weight: 800; letter-spacing: -0.6px; }
-.vifte-page-subtitle { font-size: 13px; }
+.vifte-page-title { font-size: 19.5pt; font-weight: 800; letter-spacing: -0.6px; }
+.vifte-page-subtitle { font-size: 9.75pt; }
 .vifte-glass .vifte-main .sidebar-pane, .vifte-glass .vifte-main .content-pane,
 .vifte-glass .vifte-main navigation-view > * { background: none; }
 .vifte-glass .vifte-sidebar { background-color: @vifte_sidebar; box-shadow: inset -1px 0 @vifte_line; }
@@ -50,18 +51,19 @@
 
 .vifte-status { padding: 10px 12px; border-radius: 12px; }
 .vifte-glass .vifte-status { background-color: @vifte_fill; }
-.vifte-status-title { font-size: 12.5px; font-weight: 700; }
-.vifte-status-icon { min-width: 26px; min-height: 26px; border-radius: 99px; color: white;
+.vifte-status-title { font-size: 9.375pt; font-weight: 700; }
+.vifte-status-icon { min-width: 26px; min-height: 26px; border-radius: 99px; color: @vifte_status_fg;
+  -gtk-icon-palette: warning @vifte_status_fg;
   background-color: @vifte_calm; }
 .vifte-status-icon.warm { background-color: @vifte_warm; }
-.vifte-status-icon.emergency { background-color: @vifte_emergency; }
+.vifte-status-icon.emergency { color: white; -gtk-icon-palette: warning white; background-color: @vifte_emergency; }
 
 /* ---- Oversikt */
 .vifte-icon-surface { min-width: 24px; min-height: 24px; border-radius: 7px; color: white;
   background-color: @vifte_neutral_surface; }
 .vifte-icon-surface.cpu { background-color: @vifte_cpu_surface; }
 .vifte-icon-surface.gpu { background-color: @vifte_gpu_surface; }
-.vifte-unit { font-size: 16px; font-weight: 600; }
+.vifte-unit { font-size: 12pt; font-weight: 600; }
 .vifte-glass .vifte-unit { color: @vifte_sub; }
 .vifte-temp-card { padding: 14px 16px; min-width: 0; }   /* fire på rad uten å tvinge vinduet bredere */
 .vifte-more > button { min-height: 24px; min-width: 24px; padding: 0; }
@@ -74,7 +76,7 @@
 .vifte-range > button:checked { background-color: @vifte_selected; color: @vifte_accent_text; }
 .vifte-bottom-card { padding: 14px 18px 8px 18px; }
 .vifte-summary { min-height: 54px; margin-top: 4px; border-bottom: 1px solid alpha(currentColor, 0.1); }
-.vifte-summary-value { font-size: 26px; }
+.vifte-summary-value { font-size: 19.5pt; }
 .vifte-summary .vifte-status-icon { min-width: 24px; min-height: 24px; border-radius: 7px; }
 .vifte-overview-row { min-height: 48px; }
 .vifte-overview-rows > :not(:first-child) { border-top: 1px solid alpha(currentColor, 0.1); }
@@ -89,11 +91,11 @@
 /* ---- Lister (Kontroller, Hastigheter, Sensorer) */
 .vifte-icon-surface.small { min-width: 22px; min-height: 22px; }
 .vifte-icon-surface.accent { background-color: @accent_bg_color; color: @accent_fg_color; }
-.vifte-group-label { font-size: 14px; font-weight: 700; }
+.vifte-group-label { font-size: 10.5pt; font-weight: 700; }
 .vifte-list { border-radius: 14px; }
 .vifte-list > row { min-height: 56px; padding: 0 14px; }
 .vifte-row-title { font-weight: 600; }
-.vifte-value { font-size: 15px; font-weight: 700; font-feature-settings: "tnum"; }
+.vifte-value { font-size: 11.25pt; font-weight: 700; font-feature-settings: "tnum"; }
 .vifte-glass .vifte-list {
   background-color: @vifte_card;
   box-shadow: inset 0 1px alpha(white, 0.09), inset 0 0 0 1px alpha(white, 0.06), 0 12px 32px alpha(black, 0.35);
@@ -111,8 +113,8 @@
 .vifte-glass .vifte-curve-list > row:hover { background-color: @vifte_fill; }
 .vifte-glass .vifte-curve-list > row:selected { background-color: @vifte_selected; color: inherit; }
 .vifte-glass .vifte-curves-sep { background-color: @vifte_line; }
-.vifte-detail-title { font-size: 22px; font-weight: 800; letter-spacing: -0.4px; }
-.vifte-type-badge { font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 99px;
+.vifte-detail-title { font-size: 16.5pt; font-weight: 800; letter-spacing: -0.4px; }
+.vifte-type-badge { font-size: 9pt; font-weight: 700; padding: 3px 10px; border-radius: 99px;
   background-color: alpha(currentColor, 0.1); }
 .vifte-glass .vifte-type-badge { background-color: @vifte_fill; }
 .vifte-pill { padding: 0 10px; border-radius: 99px; background-color: alpha(currentColor, 0.08); }
@@ -136,7 +138,7 @@
   box-shadow: inset 0 1px alpha(white, 0.9), inset 0 0 0 1px alpha(white, 0.55), 0 10px 28px alpha(#1E283C, 0.10);
 }
 
-.vifte-chip { font-size: 11px; font-weight: 700; padding: 1px 8px; border-radius: 99px;
+.vifte-chip { font-size: 8.25pt; font-weight: 700; padding: 1px 8px; border-radius: 99px;
   background-color: alpha(@window_fg_color, 0.1); }
 .vifte-glass .vifte-chip { background-color: @vifte_fill; }
 .vifte-dot { min-width: 7px; min-height: 7px; border-radius: 99px; background-color: @vifte_calm; }
@@ -144,7 +146,7 @@
 .vifte-dot.hot { background-color: @vifte_hot; }
 .vifte-dot.emergency { background-color: @vifte_emergency; }
 .vifte-dot.live { background-color: @accent_bg_color; }
-.vifte-slim { padding: 4px 12px; border-radius: 99px; font-size: 12px; font-weight: 400;
+.vifte-slim { padding: 4px 12px; border-radius: 99px; font-size: 9pt; font-weight: 400;
   box-shadow: inset 0 0 0 1px alpha(@window_fg_color, 0.1); }
 .vifte-glass .vifte-slim { box-shadow: none; background-color: @vifte_fill; }
 
