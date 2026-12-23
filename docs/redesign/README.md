@@ -4,6 +4,9 @@ Denne mappen er overleveringen fra designarbeidet i Claude (20. november 2026). 
 utseendet på Vifte og hvordan det skal bygges i GTK 4 / libadwaita. **Ingen funksjoner skal endres** – bare
 oppsett, farger og visuell stil.
 
+**Status:** alle fasene er ferdige og ble gitt ut i Vifte 2.0.0. Seksjon 1–4 gjelder fortsatt for utseendet;
+seksjon 5–7 er beholdt som historikk.
+
 | Fil | Hva |
 |---|---|
 | `prototype.html` | Klikkbar HTML-prototype med simulerte data. Åpne i en nettleser. Fasit for utseende og oppførsel. |
@@ -31,7 +34,9 @@ Prototypen er HTML/CSS, ikke GTK. Bruk den som fasit for **hva** det skal se ut 
 6. **Maks tre farger + status:**
    - Marineblå = CPU og vifter (Vifter-ruten)
    - Kobber = GPU
-   - Vifte-oransje = aksent (Lagre, brytere, valgt side)
+   - Vifte-oransje = aksent (Lagre, brytere, valgt side). Endret i 2.0.3: aksenten følger skrivebordets
+     aksentfarge som standard der det støttes (libadwaita ≥ 1.6, GNOME 47+). Vifte-oransje brukes ellers, og
+     når «system_accent» er slått av i Innstillinger.
    - Statusfarger (grønn/gul/oransje/rød) brukes bare for tilstand, alltid sammen med tekst.
 7. **Oversiktskortene er nøytrale.** Ingen fargenyanse i bakgrunnen. Farge bare i det lille ikonet og i
    sparkline: CPU marineblå, GPU kobber, Hovedkort og Lagring nøytral grå (`#4A505C` mørk / `#5B616C` lys,

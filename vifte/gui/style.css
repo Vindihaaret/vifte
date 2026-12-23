@@ -58,10 +58,9 @@
 
 /* ---- Oversikt */
 .vifte-icon-surface { min-width: 24px; min-height: 24px; border-radius: 7px; color: white;
-  background-color: #4A505C; }
-.vifte-icon-surface.cpu { background-color: #34506E; }
-.vifte-icon-surface.gpu { background-color: #9A6236; }
-.vifte-glass .vifte-icon-surface.neutral { background-color: @vifte_neutral_surface; }
+  background-color: @vifte_neutral_surface; }
+.vifte-icon-surface.cpu { background-color: @vifte_cpu_surface; }
+.vifte-icon-surface.gpu { background-color: @vifte_gpu_surface; }
 .vifte-unit { font-size: 16px; font-weight: 600; }
 .vifte-glass .vifte-unit { color: @vifte_sub; }
 .vifte-temp-card { padding: 14px 16px; min-width: 0; }   /* fire på rad uten å tvinge vinduet bredere */
@@ -125,17 +124,14 @@
 .vifte-glass .vifte-graph-foot { border-top-color: @vifte_line; }
 
 /* Kort: nøytrale, halvgjennomsiktige, tynn lys kant øverst. */
-.vifte-glass .vifte-card, .vifte-glass .vifte-tile {
+.vifte-glass .vifte-card {
   background-color: @vifte_card; border-radius: 16px;
   box-shadow: inset 0 1px alpha(white, 0.09), inset 0 0 0 1px alpha(white, 0.06), 0 12px 32px alpha(black, 0.35);
 }
-.vifte-glass.vifte-light .vifte-card, .vifte-glass.vifte-light .vifte-tile {
+.vifte-glass.vifte-light .vifte-card {
   box-shadow: inset 0 1px alpha(white, 0.9), inset 0 0 0 1px alpha(white, 0.55), 0 10px 28px alpha(#1E283C, 0.10);
 }
 
-.vifte-tile { padding: 12px 16px; }
-.vifte-tile-value { font-size: 30px; font-weight: 700; letter-spacing: -0.8px; font-feature-settings: "tnum"; }
-.vifte-tile-text { font-size: 18px; font-weight: 700; margin-top: 6px; }
 .vifte-chip { font-size: 11px; font-weight: 700; padding: 1px 8px; border-radius: 99px;
   background-color: alpha(@window_fg_color, 0.1); }
 .vifte-glass .vifte-chip { background-color: @vifte_fill; }
