@@ -17,14 +17,14 @@ from ..config import (CURVE_TITLES, CURVE_TYPES, SENSOR_TYPES, curve_type,  # no
 from .. import __version__, debuglog, i18n  # noqa: E402
 from ..i18n import LANGUAGES, _, language_setting, set_language_setting  # noqa: E402
 from .alerts import AlertMonitor  # noqa: E402
-from .common import (Model, StatusHero, combo_row, move_entry, move_group, spin_row, stress_path,  # noqa: E402
-                     switch_row)
+from .common import (Model, StatusHero, a11y_dropdown, a11y_label, announce, combo_row, move_entry,  # noqa: E402
+                     move_group, spin_row, stress_path, switch_row)
 from .dialogs import (ControlDialog, CurveEditor, CustomSensorDialog, PromptDialog, RemapDialog,  # noqa: E402
                       RenameDialog)
 from .graph import HistoryGraph, MiniCurve, Sparkline  # noqa: E402
 from .look import (board_choice, board_sensors, disk_selection, disks, fan_summary, group_kind,  # noqa: E402
-                   heat_step, HISTORY_RANGES, history_ticks, LIVE_KEEP, merge_history, PALETTE, palette_css,
-                   safety_state, temp_status)
+                   heat_step, HISTORY_RANGES, history_ticks, LIVE_KEEP, merge_history, neighbours, PALETTE,
+                   palette_css, safety_state, temp_status)
 from .tray import Tray  # noqa: E402
 from .update import (INTERVAL_DAYS, UpdateManager, check_on_startup, interval_days,  # noqa: E402
                      last_checked, set_interval_days)
@@ -160,6 +160,7 @@ class TempCard(Gtk.Box):
         if menu:
             self.menu = Gtk.MenuButton(icon_name="view-more-horizontal-symbolic", valign=Gtk.Align.CENTER,
                                        css_classes=["flat", "vifte-more"], tooltip_text=_("Velg sensor"))
+            a11y_label(self.menu, f"{title}: {_('Velg sensor')}")
             head.append(self.menu)
         self.append(head)
         self.body = Gtk.Box(spacing=10)
@@ -215,6 +216,7 @@ class CurvesPage(Gtk.Box):
                        margin_top=4, margin_bottom=12)
         side.set_size_request(280, -1)
         self.search = Gtk.SearchEntry(placeholder_text=_("Søk i kurver"))
+        a11y_label(self.search, _("Søk i kurver"))
         side.append(self.search)
         self.list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE, css_classes=["vifte-curve-list"])
         self.list.set_filter_func(self._filter)
@@ -377,6 +379,7 @@ class MainWindow(Adw.ApplicationWindow):
         sec.append(_("Avslutt"), "win.quit")
         menu.append_section(None, sec)
         mb = Gtk.MenuButton(icon_name="open-menu-symbolic", menu_model=menu, tooltip_text=_("Meny"))
+        a11y_label(mb, _("Meny"))
         mb.connect("notify::active", lambda b, _p: b.get_active() and self.refresh_stress_menu())
         self.save_btn = Gtk.Button(label=_("Lagre"), tooltip_text=_("Lagre konfigurasjonen (Ctrl+S)"))
         self.save_btn.connect("clicked", lambda *_: self.save())
@@ -715,6 +718,8 @@ class MainWindow(Adw.ApplicationWindow):
             texts.append(sub)
             r.append(texts)
             control.set_valign(Gtk.Align.CENTER)
+            if isinstance(control, Gtk.Switch):
+                a11y_label(control, title)
             r.append(control)
             rows.append(r)
             return sub
@@ -1148,6 +1153,7 @@ class MainWindow(Adw.ApplicationWindow):
     def rebuild(self):
         self.apply_theme()
         self.updaters = []
+        self.move_targets = {}   # (side, id) → det som får fokus igjen etter flytting med tastatur
         self.narrow_hide = []
         self.build_profiles()
         self.build_overview_fans()
@@ -1253,8 +1259,10 @@ class MainWindow(Adw.ApplicationWindow):
         names = [_("(ingen kurve)")] + [c.get("Name") for c in cfg.curves]
         dd = Gtk.DropDown(model=Gtk.StringList.new(names), valign=Gtk.Align.CENTER)
         dd.set_size_request(184, -1)   # lik bredde i alle rader
+        a11y_label(sw, _("{}: aktiver styring").format(title))
         cur = (e.get("SelectedFanCurve") or {}).get("Name")
         dd.set_selected(names.index(cur) if cur in names else 0)
+        a11y_dropdown(dd, _("Kurve for {}").format(title))
 
         def on_switch(s, _p):
             cfg.control(ident)["Enable"] = s.get_active()
@@ -1275,6 +1283,7 @@ class MainWindow(Adw.ApplicationWindow):
         self.narrow_hide.append(level)   # skjules i smale vinduer, så navnet får plass
         gear = Gtk.Button(icon_name="emblem-system-symbolic", valign=Gtk.Align.CENTER, tooltip_text=_("Innstillinger"),
                           css_classes=["flat"])
+        a11y_label(gear, _("Innstillinger for {}").format(title))
         gear.connect("clicked", lambda *_a: self.open_dialog(ControlDialog, ident))
         for w in (dd, pct, level, sw, gear):
             box.append(w)
@@ -1420,7 +1429,8 @@ class MainWindow(Adw.ApplicationWindow):
         """Aksentfargen for tekst (til Pango-markup): Vifte-oransje eller skrivebordets aksent."""
         ok, c = self.get_style_context().lookup_color("vifte_accent_text")
         if ok:
-            return "#{:02X}{:02X}{:02X}".format(*(round(x * 255) for x in (c.red, c.green, c.blue)))
+            return "#{:02X}{:02X}{:02X}".format(
+                *(round(min(max(x, 0), 1) * 255) for x in (c.red, c.green, c.blue)))   # aksenten kan ligge utenfor sRGB
         return PALETTE["dark" if Adw.StyleManager.get_default().get_dark() else "light"]["vifte_accent_text"]
 
     def add_curve(self, kind):
@@ -1454,10 +1464,13 @@ class MainWindow(Adw.ApplicationWindow):
             kind = group_kind([m.local_id(e.get("Identifier")) for e in items])
             lst = sec.new_list(hwname, kind, movable=True)
             self.make_group_movable(sec.header, "speeds", hwname, cfg.fan_sensors)
+            self.add_group_menu(sec.header, "speeds", hwname, list(groups), cfg.fan_sensors)
+            ids = [e.get("Identifier") for e in items]
             for e in items:
-                lst.append(self.sensor_row(e, "fan", GROUP_STYLE[kind][3], cfg.fan_sensors, hwname, "speeds"))
+                lst.append(self.sensor_row(e, "fan", GROUP_STYLE[kind][3], cfg.fan_sensors, hwname, "speeds",
+                                           ids))
 
-    def sensor_row(self, e, kind, color, lst, group, page):
+    def sensor_row(self, e, kind, color, lst, group, page, ids):
         """Rad for en maskinvaresensor; klikk åpner sensormenyen. Kan dras innen gruppen."""
         ident = e.get("Identifier")
         name = self.model.display_name(ident)
@@ -1465,6 +1478,7 @@ class MainWindow(Adw.ApplicationWindow):
         row = self.value_row(ident, name, own if name != own else None, kind, color,
                              lambda: self.sensor_menu(ident), e.get("IsHidden"))
         self.make_movable(row, ident, lst, group, page)
+        self.add_row_menu(row, page, ident, name, ids, lst)
         return row
 
     def value_row(self, ident, title, subtitle, kind, color, on_open, hidden=False):
@@ -1492,6 +1506,7 @@ class MainWindow(Adw.ApplicationWindow):
         value = Gtk.Label(label="–", xalign=1, width_chars=9, css_classes=["vifte-value"])
         arrow = Gtk.Button(icon_name="pan-end-symbolic", valign=Gtk.Align.CENTER, tooltip_text=_("Detaljer"),
                            css_classes=["flat"])
+        a11y_label(arrow, _("Detaljer for {}").format(title))
         arrow.connect("clicked", lambda *_a: on_open())
         for w in (spark, value, arrow):
             box.append(w)
@@ -1533,6 +1548,79 @@ class MainWindow(Adw.ApplicationWindow):
         src.connect("drag-begin", lambda s, _d: s.set_icon(Gtk.WidgetPaintable.new(header), 20, 10))
         header.add_controller(src)
         self._drop_target(header, lambda value: self._handle_drop(value, lst, page, group, None))
+
+    # ---- flytting uten å dra: Alt+↑/↓, ⋯-menyen på gruppene og høyreklikk på radene
+    def _move_actions(self, widget, key, name, items, item, move):
+        """Handlingene move.up og move.down med Alt+↑/↓ på widget. move(mål) flytter til målets plass.
+        Returnerer menyen for dem."""
+        group = Gio.SimpleActionGroup()
+        menu = Gio.Menu()
+        keys = Gtk.ShortcutController()
+        for action, label, target, accel in zip(("up", "down"), (_("Flytt opp"), _("Flytt ned")),
+                                                neighbours(items, item), ("<Alt>Up", "<Alt>Down")):
+            act = Gio.SimpleAction.new(action, None)
+            act.set_enabled(target is not None)
+            act.connect("activate", lambda _a, _p, t=target: GLib.idle_add(
+                lambda: self._move_and_focus(move, t, key, name, items.index(t) + 1, len(items)) and False))
+            group.add_action(act)
+            entry = Gio.MenuItem.new(label, f"move.{action}")
+            entry.set_attribute_value("accel", GLib.Variant.new_string(accel))
+            menu.append_item(entry)
+            keys.add_shortcut(Gtk.Shortcut(trigger=Gtk.ShortcutTrigger.parse_string(accel),
+                                           action=Gtk.NamedAction.new(f"move.{action}")))
+        widget.insert_action_group("move", group)
+        widget.add_controller(keys)
+        return menu
+
+    def _move_and_focus(self, move, target, key, name, place, total):
+        move(target)
+        # siden er bygget på nytt: gi fokus tilbake til det som ble flyttet
+        widget = self.move_targets.get(key)
+        if widget:
+            widget.grab_focus()
+            announce(widget, _("{} er nå nummer {} av {}").format(name, place, total))
+
+    def add_group_menu(self, header, page, group, groups, lst):
+        """⋯ ved gruppetittelen. Gruppen for manglende sensorer står alltid sist og flyttes ikke."""
+        names = [g for g in groups if g != _("Mangler på denne maskinen")]
+        if group not in names or len(names) < 2:
+            return
+        key = (page, "group", group)
+        menu = self._move_actions(header, key, group, names, group, lambda dst: self.move_group(lst, group, dst))
+        btn = Gtk.MenuButton(icon_name="view-more-horizontal-symbolic", valign=Gtk.Align.CENTER, menu_model=menu,
+                             css_classes=["flat", "vifte-more"], tooltip_text=_("Flytt gruppen"))
+        a11y_label(btn, f"{_('Flytt gruppen')}: {group}")
+        header.append(btn)
+        self.move_targets[key] = btn
+
+    def add_row_menu(self, row, page, ident, name, ids, lst):
+        """Høyreklikk, menytasten eller Shift+F10 på en rad gir Flytt opp/ned."""
+        if len(ids) < 2:
+            return
+        key = (page, "row", ident)
+        self.move_targets[key] = row
+        menu = self._move_actions(row, key, name, ids, ident, lambda dst: self.move_card(lst, ident, dst))
+
+        def popup(x=None, y=None):
+            pop = Gtk.PopoverMenu.new_from_model(menu)
+            pop.set_parent(row)
+            if x is not None:
+                rect = Gdk.Rectangle()
+                rect.x, rect.y, rect.width, rect.height = int(x), int(y), 1, 1
+                pop.set_pointing_to(rect)
+            # raden kan være borte når menyen lukkes, og må da ikke ha menyen som barn
+            pop.connect("closed", lambda p: GLib.idle_add(lambda: p.get_parent() and p.unparent() and False,
+                                                          priority=GLib.PRIORITY_HIGH))
+            pop.popup()
+            return True
+        click = Gtk.GestureClick(button=Gdk.BUTTON_SECONDARY)
+        click.connect("pressed", lambda _g, _n, x, y: popup(x, y))
+        row.add_controller(click)
+        keys = Gtk.ShortcutController()
+        for accel in ("Menu", "<Shift>F10"):
+            keys.add_shortcut(Gtk.Shortcut(trigger=Gtk.ShortcutTrigger.parse_string(accel),
+                                           action=Gtk.CallbackAction.new(lambda *_a: popup())))
+        row.add_controller(keys)
 
     def _drop_target(self, widget, handler):
         dst = Gtk.DropTarget.new(GObject.TYPE_STRING, Gdk.DragAction.MOVE)
@@ -1612,6 +1700,8 @@ class MainWindow(Adw.ApplicationWindow):
                                      "temperature", GROUP_STYLE["custom"][2],
                                      lambda i=ident: self.open_dialog(CustomSensorDialog, i))
                 self.make_movable(row, ident, cfg.custom_sensors, "custom", None)
+                self.add_row_menu(row, "sensors", ident, s.get("Name") or ident,
+                                  [x.get("Identifier") for x in cfg.custom_sensors], cfg.custom_sensors)
                 lst.append(row)
         groups = {}
         for e in cfg.temp_sensors:
@@ -1622,9 +1712,11 @@ class MainWindow(Adw.ApplicationWindow):
             kind = group_kind([m.local_id(e.get("Identifier")) for e in items])
             lst = sec.new_list(hwname, kind, movable=True)
             self.make_group_movable(sec.header, "sensors", hwname, cfg.temp_sensors)
+            self.add_group_menu(sec.header, "sensors", hwname, list(groups), cfg.temp_sensors)
+            ids = [e.get("Identifier") for e in items]
             for e in items:
                 lst.append(self.sensor_row(e, "temperature", GROUP_STYLE[kind][2], cfg.temp_sensors, hwname,
-                                           "sensors"))
+                                           "sensors", ids))
 
     def add_sensor(self, kind):
         cfg = self.model.cfg
@@ -1980,6 +2072,7 @@ class MainWindow(Adw.ApplicationWindow):
             return
         dlg = Adw.AlertDialog(heading=_("Slett konfigurasjon"), body=_("Den aktive konfigurasjonen kan ikke slettes."))
         dd = Gtk.DropDown(model=Gtk.StringList.new(others))
+        a11y_dropdown(dd, _("Slett konfigurasjon"))
         dlg.set_extra_child(dd)
         dlg.add_response("cancel", _("Avbryt"))
         dlg.add_response("delete", _("Slett"))
@@ -2244,12 +2337,14 @@ class MainWindow(Adw.ApplicationWindow):
                 adj = Gtk.Adjustment(value=min(float(rule.get("temp", 85)), top), lower=40, upper=top,
                                      step_increment=1, page_increment=5)
                 spin = Gtk.SpinButton(adjustment=adj, valign=Gtk.Align.CENTER)
+                a11y_label(spin, _("Varsel {}").format(n + 1) + " °C")
                 spin.connect("value-changed", lambda sb, n=n: edit(n, temp=int(sb.get_value())))
                 row.add_suffix(spin)
                 row.add_suffix(Gtk.Label(label="°C"))
                 rm = Gtk.Button(icon_name="user-trash-symbolic", valign=Gtk.Align.CENTER,
                                 tooltip_text=_("Fjern varsel"))
                 rm.add_css_class("flat")
+                a11y_label(rm, f"{_('Fjern varsel')} {n + 1}")
                 rm.connect("clicked", lambda *_a, n=n: remove(n))
                 row.add_suffix(rm)
                 g.add(row)

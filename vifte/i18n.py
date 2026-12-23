@@ -506,6 +506,25 @@ EN = {
         "Could not start Stress: {}",
     "Stress er et eget, frivillig program fra samme utvikler. Det setter prosessoren og skjermkortet under kontrollert last mens du følger temperaturene, som er nyttig når du justerer viftekurver. Vifte virker like godt uten.\n\nInstallasjonen er beskrevet på GitHub-siden.":
         "Stress is a separate, optional program by the same developer. It puts the CPU and graphics card under controlled load while you watch the temperatures, which is useful when tuning fan curves. Vifte works just as well without it.\n\nInstallation is described on the GitHub page.",
+    # --- tastatur og skjermleser
+    "{}: aktiver styring": "{}: enable control",
+    "Kurve for {}": "Curve for {}",
+    "Innstillinger for {}": "Settings for {}",
+    "Detaljer for {}": "Details for {}",
+    "Temperatur for punkt {}": "Temperature for point {}",
+    "Hastighet for punkt {}": "Speed for point {}",
+    "Fjern punkt": "Remove point",
+    "Fjern punkt {}": "Remove point {}",
+    "Legg til punkt": "Add point",
+    "Ikke plass til flere punkter": "No room for more points",
+    "{} punkter": "{} points",
+    "Punkt {} av {}": "Point {} of {}",
+    "Piltaster flytter punktet · Page Up/Down velger · Insert legger til · Delete fjerner":
+        "Arrow keys move the point · Page Up/Down selects · Insert adds · Delete removes",
+    "Flytt opp": "Move up",
+    "Flytt ned": "Move down",
+    "Flytt gruppen": "Move the group",
+    "{} er nå nummer {} av {}": "{} is now number {} of {}",
 }
 
 _lang = None

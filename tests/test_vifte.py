@@ -1090,6 +1090,25 @@ class LookTests(unittest.TestCase):
         self.assertEqual(clamp_point(pts, 2, 120, 140), (120, 100))
         self.assertEqual(clamp_point(pts, 2, 120, 2400, 2000), (120, 2000))   # RPM-modus
 
+    def test_new_point(self):
+        from vifte.gui.look import new_point
+        pts = [(40, 20), (60, 40), (90, 100)]
+        self.assertEqual(new_point(pts, 0), (50, 30))               # mellom det valgte og neste
+        self.assertEqual(new_point(pts, 2), (75, 70))               # siste valgt: største mellomrom
+        self.assertEqual(new_point(pts, None), (75, 70))
+        self.assertEqual(new_point([(40, 20), (41, 30), (60, 50)], 0), (50, 40))   # ikke plass ved det valgte
+        self.assertIsNone(new_point([(40, 20), (41, 30)], 0))
+        self.assertEqual(new_point([(40, 20)], 0), (50, 20))
+        self.assertEqual(new_point([(115, 20)], 0, (20, 120)), (105, 20))
+        self.assertEqual(new_point([], None, (20, 120), 2000), (70, 1000))
+
+    def test_neighbours(self):
+        from vifte.gui.look import neighbours
+        self.assertEqual(neighbours(["a", "b", "c"], "b"), ("a", "c"))
+        self.assertEqual(neighbours(["a", "b", "c"], "a"), (None, "b"))
+        self.assertEqual(neighbours(["a", "b", "c"], "c"), ("b", None))
+        self.assertEqual(neighbours(["a"], "x"), (None, None))
+
     def test_history_ticks(self):
         from vifte.gui.look import HISTORY_RANGES, history_ticks
         self.assertEqual(history_ticks(5), [5, 4, 3, 2, 1, 0])

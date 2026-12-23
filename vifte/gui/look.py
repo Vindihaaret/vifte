@@ -150,6 +150,30 @@ def clamp_point(points, i, temp, value, value_max=100.0):
     return temp, min(max(value, 0.0), value_max)
 
 
+def new_point(points, selected=None, x_range=(20.0, 120.0), value_max=100.0):
+    """Punktet «Legg til punkt» setter inn: midt mellom det valgte og neste punkt, ellers midt i det
+    største mellomrommet. points er sortert. None når det ikke er plass (under 2 °C mellom punktene)."""
+    if not points:
+        return round((x_range[0] + x_range[1]) / 2), round(value_max / 2)
+    if len(points) == 1:
+        x, y = points[0]
+        return (x + 10 if x + 10 <= x_range[1] else x - 10), y
+    gaps = [b[0] - a[0] for a, b in zip(points, points[1:])]
+    i = selected if selected is not None and selected < len(gaps) and gaps[selected] >= 2 else gaps.index(max(gaps))
+    if gaps[i] < 2:
+        return None
+    (x0, y0), (x1, y1) = points[i], points[i + 1]
+    return round((x0 + x1) / 2), round((y0 + y1) / 2)
+
+
+def neighbours(items, item):
+    """(forrige, neste) i listen, None i hver ende – målene for «Flytt opp» og «Flytt ned»."""
+    if item not in items:
+        return None, None
+    i = items.index(item)
+    return (items[i - 1] if i else None), (items[i + 1] if i + 1 < len(items) else None)
+
+
 HISTORY_RANGES = (5, 10, 30)      # minutter å velge mellom i temperaturgrafen på Oversikt
 LIVE_KEEP = 600                   # sekundmålinger vinduet tar vare på selv (10 minutter)
 

@@ -495,4 +495,23 @@ T = {
     "not in use": "non utilisée",
     "Type values into the points, or drag them in the graph": "Saisissez les valeurs dans les points ou faites-les glisser dans le graphique",
     "Temperature axis": "Axe des températures",
+    # --- tastatur og skjermleser
+    "{}: enable control": "{} : activer le contrôle",
+    "Curve for {}": "Courbe pour {}",
+    "Settings for {}": "Réglages de {}",
+    "Details for {}": "Détails de {}",
+    "Temperature for point {}": "Température du point {}",
+    "Speed for point {}": "Vitesse du point {}",
+    "Remove point": "Supprimer le point",
+    "Remove point {}": "Supprimer le point {}",
+    "Add point": "Ajouter un point",
+    "No room for more points": "Pas de place pour d’autres points",
+    "{} points": "{} points",
+    "Point {} of {}": "Point {} sur {}",
+    "Arrow keys move the point · Page Up/Down selects · Insert adds · Delete removes":
+        "Flèches : déplacer le point · Page préc./suiv. : choisir · Inser : ajouter · Suppr : supprimer",
+    "Move up": "Déplacer vers le haut",
+    "Move down": "Déplacer vers le bas",
+    "Move the group": "Déplacer le groupe",
+    "{} is now number {} of {}": "{} est maintenant numéro {} sur {}",
 }

@@ -492,4 +492,23 @@ T = {
     "not in use": "nicht in Verwendung",
     "Type values into the points, or drag them in the graph": "Werte in die Punkte eingeben oder sie im Diagramm ziehen",
     "Temperature axis": "Temperaturachse",
+    # --- tastatur og skjermleser
+    "{}: enable control": "{}: Steuerung aktivieren",
+    "Curve for {}": "Kurve für {}",
+    "Settings for {}": "Einstellungen für {}",
+    "Details for {}": "Details zu {}",
+    "Temperature for point {}": "Temperatur für Punkt {}",
+    "Speed for point {}": "Drehzahl für Punkt {}",
+    "Remove point": "Punkt entfernen",
+    "Remove point {}": "Punkt {} entfernen",
+    "Add point": "Punkt hinzufügen",
+    "No room for more points": "Kein Platz für weitere Punkte",
+    "{} points": "{} Punkte",
+    "Point {} of {}": "Punkt {} von {}",
+    "Arrow keys move the point · Page Up/Down selects · Insert adds · Delete removes":
+        "Pfeiltasten verschieben den Punkt · Bild auf/ab wählt aus · Einfg fügt hinzu · Entf entfernt",
+    "Move up": "Nach oben",
+    "Move down": "Nach unten",
+    "Move the group": "Gruppe verschieben",
+    "{} is now number {} of {}": "{} ist jetzt Nummer {} von {}",
 }

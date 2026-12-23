@@ -11,7 +11,7 @@ from ..config import (CURVE_TITLES, MIX_FUNCTIONS, SENSOR_TYPES, calibration_poi
                       custom_sensor_type, format_point, hysteresis, parse_point, set_hysteresis)
 from ..i18n import _  # noqa: E402
 from ..prompts import setup_prompt  # noqa: E402
-from .common import combo_row, entry_row, spin_row, switch_row  # noqa: E402
+from .common import a11y_label, announce, combo_row, entry_row, spin_row, switch_row  # noqa: E402
 from .graph import CurveGraph  # noqa: E402
 from .look import clamp_point  # noqa: E402
 
@@ -276,6 +276,7 @@ class CurveEditor(Gtk.Box):
         head.append(Gtk.Label(label=self.name, xalign=0, ellipsize=3, css_classes=["vifte-detail-title"]))
         pen = Gtk.Button(icon_name="document-edit-symbolic", valign=Gtk.Align.CENTER, css_classes=["flat"],
                          tooltip_text=_("Gi nytt navn"))
+        a11y_label(pen, _("Gi nytt navn"))
         pen.connect("clicked", lambda *_a: RenameDialog.ask(self.win, _("Nytt navn"), self.name, self.rename))
         head.append(pen)
         head.append(Gtk.Box(hexpand=True))
@@ -341,19 +342,28 @@ class CurveEditor(Gtk.Box):
         self.graph.y_unit = "%" if mode == 0 else " RPM"
         self.graph.on_changed = self.graph_changed
         self.graph.on_select = self.graph_selected
+        self.graph.on_key = lambda: announce(self.graph, self.point_text())
         card.append(self.graph)
         # punktene som merker med to tallfelt hver: °C → %
         self.pill_box = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=8,
                                     column_spacing=8, row_spacing=8, homogeneous=False)
         card.append(self.pill_box)
         foot = Gtk.Box(spacing=8, margin_top=4, css_classes=["vifte-graph-foot"])
-        foot.append(Gtk.Label(label=_("Skriv inn verdier i punktene, eller dra dem i grafen"), xalign=0, hexpand=True,
-                              wrap=True, css_classes=["caption", "dim-label"]))
+        mouse_hint = _("Skriv inn verdier i punktene, eller dra dem i grafen")
+        hint = Gtk.Label(label=mouse_hint, xalign=0, hexpand=True, wrap=True, css_classes=["caption", "dim-label"])
+        foot.append(hint)
+        # tastene vises bare mens grafen har fokus
+        focus = Gtk.EventControllerFocus()
+        focus.connect("enter", lambda _c: hint.set_label(
+            _("Piltaster flytter punktet · Page Up/Down velger · Insert legger til · Delete fjerner")))
+        focus.connect("leave", lambda _c: hint.set_label(mouse_hint))
+        self.graph.add_controller(focus)
         foot.append(Gtk.Label(label=_("Temperaturakse"), css_classes=["caption", "dim-label"]))
         for which in (0, 1):
             sb = Gtk.SpinButton.new_with_range(-50, 250, 5)
             sb.set_value(self.graph.x_range[which])
             sb.set_valign(Gtk.Align.CENTER)
+            a11y_label(sb, _("Minimum temperatur °C") if which == 0 else _("Maksimum temperatur °C"))
             sb.connect("value-changed", lambda s, w=which: self.axis(w, s.get_value()))
             foot.append(sb)
             if which == 0:
@@ -384,9 +394,9 @@ class CurveEditor(Gtk.Box):
 
     def fill_pills(self):
         """Bygger merkene på nytt (når antallet punkter endres eller enheten byttes)."""
+        self.pills = []   # tømmes først: et felt som mister fokus her, skal ikke skrive til et annet punkt
         while (c := self.pill_box.get_first_child()):
             self.pill_box.remove(c)
-        self.pills = []
         unit_t = "°F" if self.model.fahrenheit else "°C"
         unit_v = self.graph.y_unit.strip()
         for i in range(len(self.graph.points)):
@@ -397,6 +407,14 @@ class CurveEditor(Gtk.Box):
             pill.append(Gtk.Label(label=f"{unit_t} →", css_classes=["dim-label", "caption"]))
             pill.append(v)
             pill.append(Gtk.Label(label=unit_v, css_classes=["dim-label", "caption"]))
+            a11y_label(t, _("Temperatur for punkt {}").format(i + 1))
+            a11y_label(v, _("Hastighet for punkt {}").format(i + 1))
+            rm = Gtk.Button(icon_name="window-close-symbolic", valign=Gtk.Align.CENTER, tooltip_text=_("Fjern punkt"),
+                            css_classes=["flat", "circular", "vifte-pill-remove"],
+                            sensitive=len(self.graph.points) > 1)
+            a11y_label(rm, _("Fjern punkt {}").format(i + 1))
+            rm.connect("clicked", lambda _b, n=i: self.remove_point(n))
+            pill.append(rm)
             for e in (t, v):
                 e.connect("changed", lambda _e, n=i: self.pill_edited(n, final=False))
                 e.connect("activate", lambda _e, n=i: self.pill_edited(n, final=True))
@@ -407,13 +425,19 @@ class CurveEditor(Gtk.Box):
             pill.set_halign(Gtk.Align.START)   # kompakte merker, ikke strukket ut over linjen
             self.pill_box.append(pill)
             pill.get_parent().set_focusable(False)
-            self.pills.append((pill, t, v))
+            self.pills.append((pill, t, v, rm))
+        add = Gtk.Button(halign=Gtk.Align.START, valign=Gtk.Align.CENTER, css_classes=["vifte-pill-add"])
+        add.set_child(Adw.ButtonContent(icon_name="list-add-symbolic", label=_("Legg til punkt")))
+        add.connect("clicked", lambda *_a: self.add_point())
+        self.pill_box.append(add)
+        add.get_parent().set_focusable(False)
+        self.add_btn = add
         self.update_pills()
 
     def update_pills(self, skip_focused=False):
         """Skriver punktenes verdier inn i merkene og markerer det valgte."""
         self._pill_lock = True
-        for i, (pill, t, v) in enumerate(self.pills):
+        for i, (pill, t, v, _rm) in enumerate(self.pills):
             if i >= len(self.graph.points):
                 break
             x, y = self.graph.points[i]
@@ -425,6 +449,29 @@ class CurveEditor(Gtk.Box):
             else:
                 pill.remove_css_class("selected")
         self._pill_lock = False
+        a11y_label(self.graph, f"{_('Kurve')} · {self.point_text()}")
+
+    def point_text(self):
+        """Det valgte punktet i ord, til skjermleseren."""
+        i, pts = self.graph.selected, self.graph.points
+        if i is None or i >= len(pts):
+            return _("{} punkter").format(len(pts))
+        unit = "°F" if self.model.fahrenheit else "°C"
+        return (_("Punkt {} av {}").format(i + 1, len(pts))
+                + f": {self._to_display(pts[i][0]):.0f} {unit}, {pts[i][1]:.0f} {self.graph.y_unit.strip()}")
+
+    def add_point(self):
+        if self.graph.add_point():     # merkene bygges på nytt, så knappen må få fokus igjen
+            self.add_btn.grab_focus()
+            announce(self.graph, self.point_text())
+        else:
+            self.win.toast(_("Ikke plass til flere punkter"))
+
+    def remove_point(self, i):
+        if self.graph.remove_point(i):
+            rm = self.pills[self.graph.selected][3]
+            (rm if rm.get_sensitive() else self.add_btn).grab_focus()
+            announce(self.graph, self.point_text())
 
     def select_point(self, i):
         self.graph.selected = i
@@ -435,7 +482,7 @@ class CurveEditor(Gtk.Box):
         """Grafen følger med mens du skriver; Enter, Tab eller klikk utenfor skriver tallet pent."""
         if getattr(self, "_pill_lock", False) or i >= len(self.pills) or i >= len(self.graph.points):
             return
-        _pill, t, v = self.pills[i]
+        _pill, t, v, _rm = self.pills[i]
         try:
             temp = self._from_display(float(t.get_text().replace(",", ".")))
             value = float(v.get_text().replace(",", "."))

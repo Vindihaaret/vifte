@@ -13,6 +13,31 @@ from ..config import FanControlConfig  # noqa: E402
 from ..i18n import _, get_setting  # noqa: E402
 
 
+def a11y_label(widget, text):
+    """Navnet skjermleseren leser for et felt eller en knapp uten egen tekst."""
+    widget.update_property([Gtk.AccessibleProperty.LABEL], [text])
+
+
+def a11y_dropdown(dropdown, text):
+    """Som a11y_label, for Gtk.DropDown: den navngir seg selv etter valget, og det er knappen inni som
+    får fokus. Navnet blir «text: valget»."""
+    def update(*_a):
+        item = dropdown.get_selected_item()
+        name = f"{text}: {item.get_string()}" if item else text
+        for w in (dropdown, dropdown.get_first_child()):
+            if w:
+                w.reset_relation(Gtk.AccessibleRelation.LABELLED_BY)
+                a11y_label(w, name)
+    dropdown.connect("notify::selected", update)
+    update()
+
+
+def announce(widget, text):
+    """Lar skjermleseren lese opp en endring (GTK ≥ 4.14; eldre versjoner hopper over)."""
+    if hasattr(widget, "announce"):
+        widget.announce(text, Gtk.AccessibleAnnouncementPriority.MEDIUM)
+
+
 class StatusHero(Gtk.Box):
     """Statuskort øverst i innstillinger og dialoger: prikk, hovedtekst og en linje under."""
     def __init__(self):

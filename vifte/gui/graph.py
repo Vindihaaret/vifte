@@ -7,6 +7,8 @@ import gi
 gi.require_version("Gtk", "4.0")
 from gi.repository import Gdk, Gtk  # noqa: E402
 
+from .look import clamp_point, new_point  # noqa: E402
+
 PAD_L, PAD_R, PAD_T, PAD_B = 40, 14, 12, 28
 
 
@@ -25,10 +27,12 @@ def _fade(color, top, bottom, strength=0.28):
 
 class CurveGraph(Gtk.DrawingArea):
     """Graf med punkter (temperatur, verdi). Kan redigeres med mus:
-    venstreklikk legger til / drar punkt, høyreklikk fjerner punkt."""
+    venstreklikk legger til / drar punkt, høyreklikk fjerner punkt.
+    Med tastatur: piltaster flytter det valgte punktet, Page Up/Down velger, Insert legger til, Delete fjerner."""
 
     def __init__(self, editable=True, height=260):
-        super().__init__()
+        super().__init__(**({"accessible_role": Gtk.AccessibleRole.GROUP, "focusable": True,
+                             "css_classes": ["vifte-graph"]} if editable else {}))
         self.points = []
         self.x_range = (20.0, 100.0)
         self.y_range = (0.0, 100.0)
@@ -38,6 +42,7 @@ class CurveGraph(Gtk.DrawingArea):
         self.marker = None        # (x, y) live posisjon
         self.on_changed = None    # kalles når redigering er ferdig
         self.on_select = None
+        self.on_key = None        # kalles etter en endring fra tastaturet (opplesing)
         self.fahrenheit = False
         self._drag = None
         self.set_content_height(height)
@@ -52,6 +57,9 @@ class CurveGraph(Gtk.DrawingArea):
             drag.connect("drag-update", self._drag_update)
             drag.connect("drag-end", self._drag_end)
             self.add_controller(drag)
+            keys = Gtk.EventControllerKey()
+            keys.connect("key-pressed", self._key_pressed)
+            self.add_controller(keys)
 
     # ---- koordinater
     def _area(self):
@@ -76,6 +84,64 @@ class CurveGraph(Gtk.DrawingArea):
             if (qx - px) ** 2 + (qy - py) ** 2 < 100:
                 return i
         return None
+
+    # ---- tastatur og knapper
+    def add_point(self):
+        """Legger til et punkt ved det valgte. Returnerer False når det ikke er plass."""
+        self.points.sort()
+        point = new_point(self.points, self.selected, self.x_range, self.y_range[1])
+        if point is None:
+            return False
+        self.points.append(point)
+        self.points.sort()
+        self.selected = self.points.index(point)
+        self._changed()
+        self.queue_draw()
+        return True
+
+    def remove_point(self, i):
+        """Fjerner punkt i og velger naboen. Det siste punktet kan ikke fjernes."""
+        if len(self.points) <= 1 or not 0 <= i < len(self.points):
+            return False
+        del self.points[i]
+        self.selected = min(i, len(self.points) - 1)
+        self._changed()
+        self.queue_draw()
+        return True
+
+    def _key_pressed(self, _c, keyval, _code, state):
+        if state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK | Gdk.ModifierType.SHIFT_MASK):
+            return False
+        key = (Gdk.keyval_name(keyval) or "").replace("KP_", "")
+        step = max(1, round((self.y_range[1] - self.y_range[0]) / 100))   # 1 %, eller 1/100 av maks RPM
+        moves = {"Left": (-1, 0), "Right": (1, 0), "Up": (0, step), "Down": (0, -step)}
+        if key == "Insert":
+            self.add_point()
+        elif key not in moves and key not in ("Page_Up", "Page_Down", "Delete"):
+            return False
+        elif self.points:
+            i = self.selected if self.selected is not None and self.selected < len(self.points) else 0
+            if key == "Delete":
+                self.remove_point(i)
+            elif key in moves:
+                dx, dy = moves[key]
+                x, y = self.points[i]
+                x = min(max(x + dx, self.x_range[0]), self.x_range[1])
+                self.selected = i
+                new = clamp_point(self.points, i, x, y + dy, self.y_range[1])
+                if new != tuple(self.points[i]):
+                    self.points[i] = new
+                    self._changed()
+            else:
+                if self.selected is not None:
+                    i = min(max(i + (1 if key == "Page_Down" else -1), 0), len(self.points) - 1)
+                self.selected = i
+                if self.on_select:
+                    self.on_select(i)
+        self.queue_draw()
+        if self.on_key:
+            self.on_key()
+        return True
 
     # ---- mus
     def _pressed(self, gesture, n, px, py):
